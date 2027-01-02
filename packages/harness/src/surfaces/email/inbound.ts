@@ -123,6 +123,16 @@ function header(email: Email, key: string): string | null {
   return email.headers.find((h) => h.key === key)?.value ?? null;
 }
 
+export function automaticMail(get: (name: string) => string | null | undefined) {
+  const auto = get("auto-submitted");
+  return Boolean(
+    (auto && !/^no\b/i.test(auto)) ||
+    get("return-path") === "<>" ||
+    get("x-auto-response-suppress") ||
+    /^(bulk|list|junk)$/i.test(get("precedence") ?? ""),
+  );
+}
+
 /** The full text of the email. Markup, links, and pictures of an HTML email do not stay. */
 function fullText(email: Pick<Email, "text" | "html">): string {
   return cleanEmailText(plainBody(email)).trim();
@@ -210,10 +220,13 @@ async function identifyEmail(input: MailDelivery): Promise<MailIdentity | MailFa
     return { status: "rejected", reason: "bad-message" };
   }
 
+  if (automaticMail((name) => header(email, name))) return { status: "rejected", reason: "bad-message" };
+  // Email Routing prepends its result. A later field can come from the sender.
+  const auth = header(email, "authentication-results");
   const verdict = authorizeSender({
     from: fromAddress(email),
     allowed: [owner.accountEmail, ...owner.allowedSenders],
-    authenticationResults: header(email, "authentication-results"),
+    authenticationResults: auth && /^\s*mx\.cloudflare\.net\s*;/i.test(auth) ? auth : null,
     requireAuth: port.requireAuth,
   });
   if (!verdict.ok) return { status: "rejected", reason: verdict.reason };

@@ -712,3 +712,20 @@ it("verifies exact bytes before fetching, ignores forged headers and delivers on
   );
   expect(runs).toHaveLength(1);
 });
+
+it("requires the first Cloudflare result and refuses automatic replies on the operator address", async () => {
+  const { port, runs } = memoryEmail();
+  port.requireAuth = true;
+  for (const extra of [
+    "Authentication-Results: example.org; dmarc=pass",
+    "Auto-Submitted: auto-replied",
+    "Return-Path: <>",
+  ]) {
+    const raw =
+      extra + "\r\n" + rawEmail({ from: "alex@example.com", messageId: "loop@example.org", auth: "dmarc=pass" });
+    expect(await processInboundEmail({ raw, to: "chief-of-staff.alex@duckbot.test" }, port)).toMatchObject({
+      status: "rejected",
+    });
+  }
+  expect(runs).toHaveLength(0);
+});

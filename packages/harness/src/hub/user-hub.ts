@@ -1160,7 +1160,6 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.keepAliveWhile(async () => {
       const state = this.ctx.storage.kv.get<StoredEmail>("email:resend");
       if (!state?.sealed || state.hook?.token !== token || this.accountDeletion.stopped) return false;
-      if (!state.view.receiving) throw new ResendFailure();
       const store = new EmailStore(this.env.DB);
       const handle = await store.handleOf(this.userId);
       const owner = handle && (await store.owner(handle));
@@ -1174,6 +1173,7 @@ export class UserHub extends Agent<HarnessEnv> {
         },
       });
       return receiveResend(event, {
+        ready: state.view.receiving === true,
         owner,
         port,
         save: async (bot, file, bytes) => {

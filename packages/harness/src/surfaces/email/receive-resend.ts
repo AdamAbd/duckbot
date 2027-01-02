@@ -8,7 +8,7 @@ import {
 } from "@duckbot/domain";
 import { addressParser, type Email } from "postal-mime";
 import { z } from "zod";
-import { processInboundEmail, type EmailOwner, type InboundEmailPort } from "./inbound";
+import { automaticMail, processInboundEmail, type EmailOwner, type InboundEmailPort } from "./inbound";
 import { requestResend, ResendFailure } from "./resend";
 
 export type ResendEvent = { raw: ArrayBuffer; id: string; timestamp: string; signature: string };
@@ -19,6 +19,7 @@ type Delivery = {
   transport: typeof fetch;
   port: InboundEmailPort;
   owner: EmailOwner;
+  ready?: boolean;
   now: number;
 };
 
@@ -125,6 +126,7 @@ const received = z.object({
 export async function receiveResend(event: ResendEvent, delivery: Delivery) {
   const { secret, key, transport, port, owner, now } = delivery;
   if (!(await authentic(event, secret, now))) return false;
+  if (delivery.ready === false) throw new ResendFailure();
   const notice = notification.safeParse(
     JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(event.raw)),
   );
@@ -147,14 +149,7 @@ export async function receiveResend(event: ResendEvent, delivery: Delivery) {
   });
   if (!sender.ok || sender.sender.endsWith("@" + port.domain)) return true;
   const headers = new Map(Object.entries(mail.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
-  const auto = headers.get("auto-submitted");
-  if (
-    (auto && !/^no\b/i.test(auto)) ||
-    headers.get("return-path") === "<>" ||
-    headers.has("x-auto-response-suppress") ||
-    /^(bulk|list|junk)$/i.test(headers.get("precedence") ?? "")
-  )
-    return true;
+  if (automaticMail((name) => headers.get(name))) return true;
   const email: Email = {
     headers: [],
     headerLines: [],
