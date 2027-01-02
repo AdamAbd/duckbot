@@ -5946,7 +5946,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   async pauseBackup(lease: Lease) {
-    pause(this.ctx.storage, lease);
+    pause(this.ctx.storage, lease, await this.ctx.storage.getAlarm());
   }
   async readBackup(id: string, cursor?: string) {
     return backupPage(this.ctx.storage, id, cursor);

@@ -3,14 +3,14 @@ export type Lease = { id: string; until: number };
 export type Page = { tables: { name: string; rows: Record<string, unknown>[] }[]; next?: string };
 
 export function activeBackup(storage: DurableObjectStorage) {
-  const lease = storage.kv.get<Lease>(key);
+  const lease = storage.kv.get<Lease & { alarm?: number | null }>(key);
   return lease && lease.until > Date.now() ? lease : undefined;
 }
-export function pause(storage: DurableObjectStorage, lease: Lease) {
+export function pause(storage: DurableObjectStorage, lease: Lease, alarm?: number | null) {
   const current = activeBackup(storage);
   if ((current && current.id !== lease.id) || lease.until <= Date.now() || lease.until > Date.now() + 90000)
     throw new Error("Backup unavailable");
-  storage.kv.put(key, lease);
+  storage.kv.put(key, { ...lease, alarm });
 }
 export function resume(storage: DurableObjectStorage, id: string) {
   if (storage.kv.get<Lease>(key)?.id === id) storage.kv.delete(key);
@@ -21,8 +21,9 @@ export async function waitForBackup(storage: DurableObjectStorage) {
 
 // A cursor belongs to one lease. No application table changes while it is open.
 export async function backupPage(storage: DurableObjectStorage, id: string, cursor?: string): Promise<Page> {
-  const alarm = await storage.getAlarm();
-  if (activeBackup(storage)?.id !== id) throw new Error("Backup expired");
+  const lease = activeBackup(storage);
+  if (!lease || lease.id !== id) throw new Error("Backup expired");
+  const alarm = lease.alarm === undefined ? await storage.getAlarm() : lease.alarm;
   const { sql, kv } = storage;
   const tables: Page["tables"] = [];
   const state: { table: number; after?: number | string; kv?: string } = cursor ? JSON.parse(cursor) : { table: 0 };

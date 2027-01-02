@@ -40,3 +40,14 @@ it("retains seven checked copies only within this installation", async () => {
   expect(await checked(bucket as never, identity.installationId)).toHaveLength(7);
   await verify(bucket as never, other);
 });
+
+it("checks the bytes of each file range and the counts in the manifest", async () => {
+  const bucket = new FakeR2();
+  const copy = await createArchive(bucket as never, identity, source());
+  await expect(verify(bucket as never, { ...copy, counts: { ...copy.counts, R2: 2 } })).rejects.toThrow();
+  const file = [...bucket.objects].find(([key]) => key.endsWith("/0000000001"))![1].bytes;
+  const header = JSON.parse(new TextDecoder().decode(file.slice(0, file.indexOf(10))));
+  expect(header.sha256).toBe("a12871fee210fb8619291eaea194581cbd2531e4b23759d225f6806923f63222");
+  file[file.length - 1] = 3;
+  await expect(verify(bucket as never, copy)).rejects.toThrow();
+});

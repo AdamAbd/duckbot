@@ -64,3 +64,10 @@ it("copies a long history, an unfinished Turn, alarm and KV without push tokens"
   expect(JSON.stringify(other)).toContain("folder:a");
   expect(JSON.stringify(other)).toContain("123");
 });
+
+it("keeps the original alarm when a waiting chat needs a wake-up", async () => {
+  const storage = { ...fakeDoStorage(), getAlarm: async () => 90000 };
+  pause(storage as never, { id: "copy", until: Date.now() + 60000 }, null);
+  const page = await backupPage(storage as never, "copy");
+  expect(page.tables.find((table) => table.name === "@alarm")?.rows).toEqual([{ alarm: null }]);
+});

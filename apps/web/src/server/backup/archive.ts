@@ -62,6 +62,8 @@ function decode(raw: Buffer): Part[] {
   const header = JSON.parse(raw.subarray(0, end).toString());
   const data = new Uint8Array(raw.buffer, raw.byteOffset + end + 1, raw.length - end - 1);
   requireMatch(header.store === "R2" && data.length === header.length);
+  requireMatch(header.sha256 === digestPart("", data));
+  delete header.sha256;
   delete header.length;
   return [{ ...header, data }];
 }
@@ -142,7 +144,12 @@ export async function createArchive(
       if (!("rows" in part)) {
         await flush();
         const { data, ...header } = part;
-        await write(Buffer.concat([Buffer.from(JSON.stringify({ ...header, length: data.length }) + "\n"), data]));
+        await write(
+          Buffer.concat([
+            Buffer.from(JSON.stringify({ ...header, length: data.length, sha256: digestPart("", data) }) + "\n"),
+            data,
+          ]),
+        );
         continue;
       }
       const text = JSON.stringify(part);
