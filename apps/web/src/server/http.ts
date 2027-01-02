@@ -114,7 +114,19 @@ export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Prom
 
 /** The body, or `null` when it is too large. It stops the upload there: the length in the header can be wrong. */
 export async function readLimited(request: Request, maxBytes: number): Promise<ArrayBuffer | null> {
-  if (Number(request.headers.get("content-length")) > maxBytes) return null;
+  const length = Number(request.headers.get("content-length"));
+  if (length > maxBytes) {
+    // The local proxy can replace an early response with 500 while the client still uploads.
+    // Discard at most the declared upload in development. The Worker can reject it immediately.
+    if (import.meta.env.DEV && Number.isSafeInteger(length) && request.body) {
+      let remaining = length;
+      for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
+        remaining -= chunk.byteLength;
+        if (remaining <= 0) break;
+      }
+    }
+    return null;
+  }
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array<ArrayBuffer>>) {

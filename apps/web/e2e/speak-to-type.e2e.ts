@@ -232,7 +232,10 @@ it("refuses the audio of another User, another format, and more than 25 MB", asy
   await expect(api.transcribe("not-my-bot", audio)).rejects.toMatchObject({ status: 404 });
   await expect(api.transcribe(COS, new Blob(["<p>"], { type: "text/html" }))).rejects.toMatchObject({ status: 400 });
   const large = new Blob([new Uint8Array(25_000_001)], { type: "audio/webm" });
-  await expect(api.transcribe(COS, large)).rejects.toMatchObject({ status: 400 });
+  await expect(api.transcribe(COS, large)).rejects.toMatchObject({
+    status: 400,
+    message: "The recording is above 25 MB.",
+  });
   const anonymous = await fetch(`${servers.webUrl}/api/bots/${COS}/transcriptions`, {
     method: "POST",
     headers: { "content-type": "audio/webm", origin: servers.webUrl },
