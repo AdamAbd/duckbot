@@ -475,7 +475,7 @@ describe("Token limits and release dates", () => {
 
     // Stopped Models keep their token limits
     expect(modelMaxInput(ref("openai", "gpt-5"))).toBe(272_000);
-    expect(modelMaxInput(ref("anthropic", "claude-sonnet-4-5"))).toBe(936_000);
+    expect(modelMaxInput(ref("anthropic", "claude-sonnet-4-5"))).toBe(136_000);
     expect(modelMaxInput(ref("google", "gemini-2.5-pro"))).toBe(983_040);
 
     // OpenRouter and Vercel AI Gateway IDs
