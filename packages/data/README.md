@@ -9,12 +9,42 @@ Typed API contract and platform-neutral client for every Surface (web, Desktop, 
 | `contract.ts` | `API` route map (method, path, body schema, response schema), `ApiErrorBody`, request and response schemas (`MeResponse`, `AppsResponse`, `CreateSecretRequestBody`, ...), `AUTH_PATHS`, `CHAT_SOCKET_PATH`, `DESKTOP_CALLBACK_URL`, `buildPath`, `RouteName`, `RouteBody`, `RouteResponse` |
 | `client.ts` | `createApiClient({ baseUrl, auth, fetch?, WebSocketImpl? })` with one method per route, `desktopSignInUrl`, `desktopExchange`, `ApiError`, `AuthStrategy` |
 | `query-client.ts` | All Surfaces use `createQueryClient`. The default freshness time is five seconds. On mobile, Expo reports the connection and app state. Only the visible screen observes its queries. On return, the screen refreshes old data. The Bot socket checks for missed messages and Turns. |
-| `query-keys.ts`, `sidebar-options.ts`, `chat-options.ts` | Shared keys and query definitions for the Sidebar and Bot chat |
-| `queries.tsx` | `ApiClientProvider`, `useApiClient`, `queryKeys`, TanStack Query hooks (see [Hooks](#hooks)) |
+| `query-keys.ts`, `sidebar-options.ts`, `chat-options.ts`, `settings-options.ts` | Shared query keys, filters, and load functions |
+| `queries.tsx` | `ApiClientProvider`, `useApiClient`, TanStack Query hooks (see [Hooks](#hooks)) |
 | `ws.ts` | WebSocket frames: `RunFrame`, `AbortFrame`, `SyncFrame`, `syncFrame`, `retryForwardedProps`, `editForwardedProps`, `DUCKBOT_EVENTS`, value schemas, `DuckbotEvent`, `parseDuckbotEvent`, `customFrame`, `classifyClientFrame` |
 | `live.ts` | Live turn state from WS events: `LiveState`, `reduceLive`, `activeTurn`, `createLiveStore` |
 | `platform.tsx` | Platform seam: `Platform`, `PlatformProvider`, `usePlatform`, `createBearerAuth`, `createBrowserPlatform` (`kind: "web"`, `tokens: null`, Web Notifications, `window.open`), `createDocumentTheme`, `NotificationAction` |
 | `notification-actions.ts` | M8: `answerNotificationAction(api, action)`, `mustOpenFromNotification(api, deskItemId)`, `notificationActionMessage` (Desktop native Approve/Deny through the server `ApprovalStore`) |
+
+## Shared queries
+
+1. Define the key and its filters in `src/query-keys.ts`. Include each parameter that changes the answer.
+2. Add one `queryOptions` function in the applicable `*-options.ts` file. Specify the key, load function, and freshness time.
+3. Pass the options to `useAuthQuery` in `queries.tsx`. The hook checks the session and screen visibility.
+4. For an early load, call `client.prefetchQuery(modelSlotsOptions(api))` on press, keyboard focus, or after 200 ms of hover.
+5. For a live update, use the same key. Apply confirmed data with `client.setQueryData(queryKeys.modelSlots, slots)`.
+6. If the answer is incomplete, call `client.invalidateQueries({ queryKey: queryKeys.modelSlots })`. Refresh dependent lists after a change.
+7. Test the second open and the confirmed change. Count the requests and check the screen.
+
+Never put Secret values, tokens, or recovery codes in query data. Keep the cache in memory.
+The CI test in `scripts/dependency-rules.test.ts` rejects inline query keys in packages and apps.
+
+| Resource | Freshness | Update |
+| --- | --- | --- |
+| Messages and Turns in an open chat | 5 minutes | Live events and a position check on return |
+| Bots, Groups, Channels, Recent | 1 minute | User actions, live events, or background refresh |
+| User and Settings | 5 minutes | Confirmed actions and checks on return |
+| Model, Skill, App, and ready-made Bot catalogs | 10 minutes | User actions or refresh |
+| Desk, Approvals, Request Secret Cards, Pairing | 0 seconds | Live events or polling |
+| Chat onboarding | 5 seconds | A BYOK Key change also refreshes the step |
+| Admin | 0 seconds | Check access and review results on each visit |
+| Tasks | 10 seconds during work, otherwise 1 minute | Live events or polling |
+| Other queries without a specific time | 5 seconds | The next load after expiry |
+
+A Run count event updates the ring and marks saved Usage periods as old without a request.
+Chat events also mark affected Settings answers as old. The next visit checks the server.
+Freshness controls reuse. It does not stop a live check.
+Computers still check presence every 15 seconds by default. Sign-in and data downloads keep their polls.
 
 ## Authentication
 
@@ -287,6 +317,10 @@ When a Run uses a Handoff tool, the client refreshes the Handoffs of that Bot.
 The Sidebar gets the saved summary after the server removes Secret values.
 
 M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (checks the position on connection and reconnects after 2 s).
+
+The screen shows pending Task changes, Desk dismissals and new Bot, Group and Channel names.
+Each pending change applies to the latest server data. A refusal removes only that change.
+Group and Channel messages include the User message key. The outbox uses this key to match a live message to a send.
 
 The Tasks page checks every 10 seconds while a Task has the `in_progress` status. Otherwise, it checks every minute. A hidden page stops these checks.
 

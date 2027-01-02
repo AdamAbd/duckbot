@@ -1,5 +1,16 @@
-import { useApiClient, useMe, useNotificationDevices, usePlatform, usePushDevice, type Platform } from "@duckbot/data";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  thisDeviceOptions,
+  queryKeys,
+  QueryScreen,
+  useApiClient,
+  useMe,
+  useNotificationDevices,
+  usePlatform,
+  usePushDevice,
+  type Platform,
+} from "@duckbot/data";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { keepSwitch, syncBrowser, syncDesktop } from "../../app/device-switch";
 import { useOnAppFocus } from "../../app/focus";
@@ -25,6 +36,8 @@ const fromPhone = (status: Awaited<ReturnType<NonNullable<Platform["phonePush"]>
  * asks for the permission only in `change(true)`.
  */
 export function useThisDevice() {
+  const qc = useQueryClient();
+  const visible = useContext(QueryScreen);
   const platform = usePlatform();
   const api = useApiClient();
   const { enable, disable } = usePushDevice();
@@ -47,31 +60,34 @@ export function useThisDevice() {
   }, [api, platform, storage]);
 
   /** The new state, or `null` when the check failed or a newer action replaced it. */
-  const check = useCallback(async () => {
-    const id = ++action.current;
-    try {
-      const now = await read();
-      if (id !== action.current) return null;
-      known.current = true;
-      setState(now);
-      // A change that failed stays, until the device has the state that the User asked for.
-      setFailure((failed) =>
-        (failed === "on" && now === "off") || (failed === "off" && now === "on") ? failed : null,
-      );
-      return now;
-    } catch {
-      if (id !== action.current) return null;
-      // A device that is known keeps its state: a phone that opens again without a network keeps its switch.
-      setFailure((failed) => failed ?? (known.current ? null : "check"));
-      return null;
-    }
-  }, [read]);
+  const check = useCallback(
+    async (reuse = false) => {
+      const id = ++action.current;
+      try {
+        const now = await qc.fetchQuery({ ...thisDeviceOptions(read), ...(reuse ? {} : { staleTime: 0 }) });
+        if (id !== action.current) return null;
+        known.current = true;
+        setState(now);
+        // A change that failed stays, until the device has the state that the User asked for.
+        setFailure((failed) =>
+          (failed === "on" && now === "off") || (failed === "off" && now === "on") ? failed : null,
+        );
+        return now;
+      } catch {
+        if (id !== action.current) return null;
+        // A device that is known keeps its state: a phone that opens again without a network keeps its switch.
+        setFailure((failed) => failed ?? (known.current ? null : "check"));
+        return null;
+      }
+    },
+    [read, qc],
+  );
 
   // Also when the list has a new state of this device: another device changed it, or the app registered it now.
   const changing = useRef(false);
   useEffect(() => {
-    if (!changing.current) void check();
-  }, [check, mine?.state]);
+    if (visible && !changing.current) void check(!known.current);
+  }, [visible, check, mine?.state]);
   useEffect(
     () => () => {
       action.current++;
@@ -80,6 +96,7 @@ export function useThisDevice() {
   );
   // The User can change the permission in the browser or in the phone settings and come back.
   useOnAppFocus(() => {
+    if (!visible) return;
     void devices.refetch();
     if (!pending) void check();
   });
@@ -120,7 +137,10 @@ export function useThisDevice() {
     changing.current = true;
     setPending(true);
     try {
+      await qc.cancelQueries({ queryKey: queryKeys.thisDevice });
       const now = await set(on);
+      qc.setQueryData(queryKeys.thisDevice, now);
+      void qc.invalidateQueries({ queryKey: queryKeys.notificationDevices });
       if (userId && now === (on ? "on" : "off")) storage.set(CHOSEN_KEY, userId);
       if (id !== action.current) return;
       known.current = true;

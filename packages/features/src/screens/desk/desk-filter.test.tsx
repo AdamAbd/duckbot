@@ -260,3 +260,24 @@ it("shows the source on an email and on a Secret request too", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Couldn't send your answer. Try again.");
 });
+
+it("hides Got it immediately but waits for the server to answer an Approval", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => (refuse = reject));
+  const resolveApproval = vi.fn(() => pending);
+  open("/desk", {
+    listDesk: async () => desk([item("usage-warning", "Runs"), item("approval", "Send")]),
+    listApprovals: async () => [APPROVAL],
+    dismissDeskItem: () => pending,
+    resolveApproval,
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+  await waitFor(() => expect(screen.queryByText("Runs")).toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(resolveApproval).toHaveBeenCalledOnce());
+  expect(screen.queryByText(/You approved/)).toBeNull();
+  expect(screen.getByText("Send")).toBeTruthy();
+  await act(async () => refuse(new Error("network")));
+  expect(await screen.findByRole("button", { name: "Got it" })).toBeTruthy();
+  expect(await screen.findAllByText("Couldn't close this item. Try again.")).toHaveLength(1);
+});

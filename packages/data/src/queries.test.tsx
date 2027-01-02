@@ -5,16 +5,34 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApiClient, ApiError, type ApiClient } from "./client";
 import { createQueryClient, botsOptions, meOptions } from "./index";
+import { queryKeys } from "./query-keys";
 import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
   QueryScreen,
   clearSessionCache,
-  queryKeys,
   showBotSettings,
+  showRingCount,
+  applyChatChange,
+  useUsage,
   shouldRetryQuery,
   useApprovals,
+  useAgents,
+  useApps,
+  useDevices,
+  useSkills,
+  useInstallSkill,
+  useRemoveSkill,
+  useSignInAccounts,
+  useSkillCatalog,
+  useComputers,
+  useNotificationSettings,
+  useSecrets,
+  useSaveSecret,
+  useDeleteSecret,
+  useAdminBots,
+  useAdminSkills,
   useBots,
   useBotSettings,
   useConversations,
@@ -29,6 +47,13 @@ import {
   useModelFavorites,
   useModelSlots,
   useMoveTask,
+  useCreateTask,
+  useUpdateTask,
+  useGroups,
+  useChannels,
+  useUpdateGroup,
+  useUpdateChannel,
+  useUpdateBot,
   useOnboarding,
   useOpenHandoffs,
   useSetModelFavorite,
@@ -1127,7 +1152,8 @@ describe("a session that ended on another device", () => {
       const { qc, listener } = setup(me);
       await screen.findByText("in");
       if (cause === "socket") readSessionAgain(qc, { code: 4401 });
-      else await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+      else
+        await qc.fetchQuery({ queryKey: queryKeys.bots, queryFn: () => Promise.reject(ended) }).catch(() => undefined);
       await waitFor(() => expect(listener).toHaveBeenCalledOnce());
       cleanup();
     }
@@ -1141,7 +1167,7 @@ describe("a session that ended on another device", () => {
     readSessionAgain(qc, undefined);
     expect(me).toHaveBeenCalledOnce();
     // The server still knows this session.
-    await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+    await qc.fetchQuery({ queryKey: queryKeys.bots, queryFn: () => Promise.reject(ended) }).catch(() => undefined);
     await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
     expect(listener).not.toHaveBeenCalled();
     cleanup();
@@ -1310,7 +1336,7 @@ describe("Task moves", () => {
     const { answers, refused, shows, qc } = await setup();
     fireEvent.click(screen.getByText("A done"));
     await shows("a:done b:todo", "done");
-    await act(() => qc.refetchQueries({ queryKey: ["tasks"] }));
+    await act(() => qc.refetchQueries({ queryKey: queryKeys.allTasks }));
     await shows("a:done b:todo", "done");
     await act(async () => answers[0]!.reject(new ApiError(409, "conflict", "No")));
     await shows("a:todo b:todo", "todo");
@@ -1547,7 +1573,7 @@ describe("account picture", () => {
       clearSessionCache(t.queryClient);
     });
     expect(await screen.findByText("initials")).toBeTruthy();
-    expect(t.queryClient.getQueriesData({ queryKey: ["account-picture"] }).filter(([, data]) => data)).toEqual([]);
+    expect(t.queryClient.getQueriesData({ queryKey: queryKeys.allPictures }).filter(([, data]) => data)).toEqual([]);
   });
 });
 
@@ -1679,4 +1705,480 @@ it("reuses fresh conversation and work data on return and checks the Desk item a
   expect(screen.getByText("Ready")).toBeTruthy();
   expect(getDeskItem).toHaveBeenCalledTimes(2);
   for (const request of Object.values(fresh)) expect(request).toHaveBeenCalledTimes(1);
+});
+
+describe("Settings requests on a second open", () => {
+  it.each([
+    ["Account", useDevices, "listDevices"],
+    ["Apps", useApps, "listApps"],
+    ["Apps servers", useMcpServers, "listMcpServers"],
+    ["Models", useModelSlots, "getModelSlots"],
+    ["Models providers", useVendors, "listVendors"],
+    ["Skills", useSkills, "listSkills"],
+    ["Skill Catalog", useSkillCatalog, "call"],
+    ["Computers", useComputers, "getComputers"],
+    ["Notifications", useNotificationSettings, "getNotificationSettings"],
+    ["Vault", useSecrets, "listSecrets"],
+    ["Agents", useAgents, "listAgents"],
+  ] as const)("%s uses the saved answer", async (_, useResource, method) => {
+    const read = vi.fn(async () => []);
+    const client = makeClient({ [method]: read });
+    const qc = createQueryClient();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    function Tab() {
+      return useResource().isSuccess ? "ready" : null;
+    }
+    const open = () =>
+      render(
+        <Wrapper client={client} queryClient={qc}>
+          <Tab />
+        </Wrapper>,
+      );
+    try {
+      const first = open();
+      await screen.findByText("ready");
+      first.unmount();
+      clock.mockReturnValue(
+        now +
+          (useResource === useSkillCatalog || useResource === useApps || useResource === useSkills ? 540_000 : 240_000),
+      );
+      open();
+      await screen.findByText("ready");
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+      qc.clear();
+    }
+  });
+});
+
+it("updates the provider after a confirmed key change and keeps only metadata in query data", async () => {
+  let saved = false;
+  const onboarding = vi.fn(async () => ({ step: saved ? "done" : "choose-model" }));
+  const client = makeClient({
+    getOnboarding: onboarding,
+    listVendors: async () => [{ vendor: "openai", hasKey: saved }],
+    saveSecret: async () => {
+      saved = true;
+      return { id: "one" };
+    },
+    deleteSecret: async () => {
+      saved = false;
+    },
+  });
+  const qc = createQueryClient();
+  function Tab() {
+    useOnboarding();
+    const vendors = useVendors();
+    const save = useSaveSecret();
+    const remove = useDeleteSecret();
+    if (!vendors.data) return null;
+    return vendors.data[0]?.hasKey ? (
+      <button onClick={() => remove.mutate({ id: "one" })}>Remove</button>
+    ) : (
+      <button
+        onClick={() =>
+          save.mutate({
+            name: "OPENAI_API_KEY",
+            kind: "model-key",
+            vendor: "openai",
+            binding: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
+            value: "synthetic-value-446",
+          })
+        }
+      >
+        Save
+      </button>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Tab />
+    </Wrapper>,
+  );
+  fireEvent.click(await screen.findByText("Save"));
+  const remove = await screen.findByText("Remove");
+  await waitFor(() => expect(qc.getQueryData(queryKeys.onboarding)).toEqual({ step: "done" }));
+  fireEvent.click(remove);
+  await screen.findByText("Save");
+  await waitFor(() => expect(qc.getQueryData(queryKeys.onboarding)).toEqual({ step: "choose-model" }));
+  expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("synthetic-value-446");
+});
+
+it("shows a confirmed installation and removal while the Skill list is fresh", async () => {
+  let installed = false;
+  const client = makeClient({
+    listSkills: async () => (installed ? [{ slug: "summary" }] : []),
+    installSkill: async () => {
+      installed = true;
+    },
+    removeSkill: async () => {
+      installed = false;
+    },
+  });
+  function Tab() {
+    const list = useSkills();
+    const install = useInstallSkill();
+    const remove = useRemoveSkill();
+    if (!list.data) return null;
+    return list.data[0] ? (
+      <button onClick={() => remove.mutate("summary")}>Remove summary</button>
+    ) : (
+      <button onClick={() => install.mutate({ reviewId: "review_1" })}>Install summary</button>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={createQueryClient()}>
+      <Tab />
+    </Wrapper>,
+  );
+  fireEvent.click(await screen.findByText("Install summary"));
+  fireEvent.click(await screen.findByText("Remove summary"));
+  await screen.findByText("Install summary");
+});
+
+it("refreshes sign-in methods on return and skips a covered screen", async () => {
+  const listAccounts = vi.fn(async () => [{ providerId: "credential" }]);
+  const client = makeClient({ listAccounts });
+  const qc = createQueryClient("mobile");
+  function Account() {
+    return useSignInAccounts("one")
+      .data?.map((a) => a.providerId)
+      .join(",");
+  }
+  const show = (visible: boolean) => (
+    <Wrapper client={client} queryClient={qc}>
+      <QueryScreen.Provider value={visible}>
+        <Account />
+      </QueryScreen.Provider>
+    </Wrapper>
+  );
+  const view = render(show(true));
+  await screen.findByText("credential");
+  view.rerender(show(false));
+  await act(async () => {
+    focusManager.onFocus();
+    await Promise.resolve();
+  });
+  expect(listAccounts).toHaveBeenCalledOnce();
+  view.rerender(show(true));
+  listAccounts.mockResolvedValue([{ providerId: "github" }]);
+  await act(async () => {
+    focusManager.onFocus();
+    await Promise.resolve();
+  });
+  await screen.findByText("github");
+  expect(listAccounts).toHaveBeenCalledTimes(2);
+});
+
+it.each([useAdminBots, useAdminSkills])(
+  "checks Admin changes from another client on each visit (%s)",
+  async (useList) => {
+    const call = vi.fn(async () => []);
+    const client = makeClient({ call });
+    const qc = createQueryClient();
+    function List() {
+      return useList().isSuccess ? "ready" : null;
+    }
+    const open = () =>
+      render(
+        <Wrapper client={client} queryClient={qc}>
+          <List />
+        </Wrapper>,
+      );
+    const first = open();
+    await screen.findByText("ready");
+    first.unmount();
+    open();
+    await screen.findByText("ready");
+    expect(call).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("checks provider changes on mobile focus while the saved answer is fresh", async () => {
+  const listVendors = vi.fn(async () => [{ vendor: "openai", hasKey: false }]);
+  const client = makeClient({ listVendors });
+  const qc = createQueryClient("mobile");
+  function Providers() {
+    const vendors = useVendors();
+    return vendors.data && (vendors.data[0]?.hasKey ? "saved" : "missing");
+  }
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Providers />
+      </Wrapper>,
+    );
+    await screen.findByText("missing");
+    listVendors.mockResolvedValue([{ vendor: "openai", hasKey: true }]);
+    clock.mockReturnValue(Date.now() + 6_000);
+    await act(async () => {
+      focusManager.onFocus();
+      await Promise.resolve();
+    });
+    await screen.findByText("saved");
+    expect(listVendors).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it("shows a pending Task and edit across a refresh and keeps other changes on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => (refuse = reject));
+  const rows = [{ id: "one", title: "First" }];
+  const listTasks = vi.fn(async () => [...rows]);
+  const client = makeClient({
+    listTasks,
+    getTask: async () => rows[0],
+    updateTask: () => pending,
+    createTask: () => pending,
+  });
+  const qc = createQueryClient();
+  qc.setQueryData(queryKeys.me, { user: { id: "u" }, bots: [{ slug: "bot", id: "b" }] });
+  function Board() {
+    const tasks = useTasks();
+    const detail = useTask("one");
+    const create = useCreateTask();
+    const edit = useUpdateTask();
+    return (
+      <>
+        <p>{tasks.data?.map((t) => t.title).join(",")}</p>
+        <span>{detail.data?.title}</span>
+        <button onClick={() => create.mutate({ bot: "bot", title: "New" })}>Create</button>
+        <button onClick={() => edit.mutate({ task: "one", body: { title: "Edited" } })}>Edit</button>
+      </>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Board />
+    </Wrapper>,
+  );
+  await screen.findAllByText("First");
+  fireEvent.click(screen.getByText("Create"));
+  fireEvent.click(screen.getByText("Edit"));
+  await screen.findByText("Edited,New");
+  expect(screen.getByText("Edited")).toBeTruthy();
+  expect(listTasks).toHaveBeenCalledOnce();
+  rows.push({ id: "two", title: "Other" });
+  await act(() => qc.refetchQueries({ type: "active" }));
+  await screen.findByText("Edited,Other,New");
+  await act(async () => refuse(new Error("no")));
+  await screen.findByText("First,Other");
+  expect(screen.getByText("First")).toBeTruthy();
+});
+
+it.each(["bot", "group", "channel"] as const)("keeps the second %s name in the list and header", async (kind) => {
+  const row = { id: "g", slug: "g", name: "Old", members: [] };
+  const reads = vi.fn(async () => [{ ...row }]);
+  let answer!: () => void;
+  const update = vi.fn(
+    (_id: string, body: { name: string }) =>
+      new Promise((resolve) => {
+        answer = () => {
+          row.name = body.name;
+          resolve({ ...row });
+        };
+      }),
+  );
+  const me = async () => ({ user: { id: "u" }, bots: [{ ...row }] });
+  const client = makeClient({
+    me,
+    listBots: reads,
+    listGroups: reads,
+    listChannels: reads,
+    groupState: async () => ({ group: { ...row }, messages: [] }),
+    channelState: async () => ({ channel: { ...row }, threads: [] }),
+    updateBot: update,
+    updateGroup: update,
+    updateChannel: update,
+  });
+  const qc = createQueryClient();
+  qc.setQueryData(queryKeys.me, await me());
+  function Page() {
+    const session = useMe();
+    const bots = useBots();
+    const groups = useGroups();
+    const channels = useChannels();
+    const group = useGroupState(kind === "group" ? "g" : "");
+    const channel = useChannelState(kind === "channel" ? "g" : "");
+    const botSave = useUpdateBot("g");
+    const groupSave = useUpdateGroup("g");
+    const channelSave = useUpdateChannel("g");
+    const save = { bot: botSave, group: groupSave, channel: channelSave }[kind];
+    const header = { bot: session.data?.bots[0], group: group.data?.group, channel: channel.data?.channel }[kind];
+    return (
+      <>
+        <p>
+          {{ bot: bots, group: groups, channel: channels }[kind].data?.[0]?.name} / {header?.name}
+        </p>
+        {["First", "Second"].map((name) => (
+          <button key={name} onClick={() => save.mutate({ name })}>
+            {name}
+          </button>
+        ))}
+      </>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Page />
+    </Wrapper>,
+  );
+  await screen.findByText("Old / Old");
+  fireEvent.click(screen.getByText("First"));
+  await screen.findByText("First / First");
+  fireEvent.click(screen.getByText("Second"));
+  await screen.findByText("Second / Second");
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(update).toHaveBeenCalledOnce();
+  await act(() => qc.refetchQueries());
+  await screen.findByText("Second / Second");
+  await act(async () => answer());
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Second / Second")).toBeTruthy();
+  await act(async () => answer());
+  await waitFor(() => expect(qc.isMutating()).toBe(0));
+  expect(screen.getByText("Second / Second")).toBeTruthy();
+
+  let refuse!: (error: Error) => void;
+  update.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+  fireEvent.click(screen.getByText("First"));
+  await screen.findByText("First / First");
+  row.name = "From another device";
+  await act(() => qc.refetchQueries({ type: "active" }));
+  expect(screen.getByText("First / First")).toBeTruthy();
+  await act(async () => refuse(new Error("No")));
+  await screen.findByText("From another device / From another device");
+});
+
+it("reuses Usage until a ring change marks every period old without reading the server", async () => {
+  const qc = createQueryClient();
+  const day = "2027-01-02";
+  const row = { day, botId: "id", runs: 1, runsPerDay: 5 };
+  const view = { bots: { days: [day], runs: [row] } };
+  qc.setQueryData(queryKeys.usageRing, view);
+  qc.setQueryData(queryKeys.usage(30), view);
+  const getUsage = vi.fn(async () => view);
+  const client = makeClient({ getUsage });
+  function Page() {
+    return useUsage().data?.bots.runs[0]?.runs;
+  }
+  const open = () =>
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Page />
+      </Wrapper>,
+    );
+  const first = open();
+  await screen.findByText("1");
+  first.unmount();
+  const second = open();
+  expect(getUsage).toHaveBeenCalledOnce();
+  const next = { ...row, runs: 2 };
+  getUsage.mockResolvedValue({ bots: { days: [day], runs: [next] } });
+  await act(async () => showRingCount(qc, next));
+  expect(getUsage).toHaveBeenCalledOnce();
+  expect(qc.getQueryState(queryKeys.usageRing)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(queryKeys.usage(30))?.isInvalidated).toBe(true);
+  second.unmount();
+  open();
+  await screen.findByText("2");
+  expect(getUsage).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [
+    "expired App",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "app_sign_in", app: "gmail", name: "Gmail" } },
+    [queryKeys.apps, queryKeys.app("gmail")],
+  ],
+  [
+    "MCP limit",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "mcp", server: "one", name: "Notion", reason: "limit", resetsAt: null } },
+    [queryKeys.mcp, queryKeys.apps],
+  ],
+  [
+    "missing Model key",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "model_key", vendor: "openai" } },
+    [queryKeys.vendors, queryKeys.secrets],
+  ],
+  [
+    "stopped Model",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "model_stopped", vendor: "openai", model: "test", slot: "main", day: null } },
+    [queryKeys.modelCatalog, queryKeys.modelSlots],
+  ],
+  [
+    "removed Computer",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "agent_computer", agent: null, reason: "removed" } },
+    [queryKeys.computers, queryKeys.botSettings("chief")],
+  ],
+  [
+    "Email send error",
+    DUCKBOT_EVENTS.workStep,
+    {
+      step: {
+        id: "s",
+        runId: "r",
+        kind: "tool",
+        label: "Send",
+        status: "error",
+        toolName: "send_email",
+        startedAt: new Date().toISOString(),
+      },
+    },
+    [queryKeys.emailSettings],
+  ],
+  [
+    "Secret answer",
+    DUCKBOT_EVENTS.secretUpdated,
+    { requestId: "one" },
+    [queryKeys.secrets, queryKeys.vendors, queryKeys.onboarding],
+  ],
+  [
+    "changed Run limit",
+    DUCKBOT_EVENTS.ringUpdated,
+    { botId: "id", day: "2027-01-02", runs: 2, runsPerDay: 7 },
+    [queryKeys.botSettings("chief")],
+  ],
+] as const)("marks affected saved answers old on %s", (_, name, value, keys) => {
+  const qc = createQueryClient();
+  for (const key of keys) qc.setQueryData(key, { runLimit: { runsPerDay: 5 } });
+  qc.setQueryData(queryKeys.notificationSettings, {});
+  const event = createLiveStore().dispatch(name, {
+    threadId: "main",
+    runId: "r",
+    origin: "user",
+    status: "failed",
+    startedAt: new Date().toISOString(),
+    ...value,
+  });
+  if (!event) throw new Error("Expected a valid event");
+  applyChatChange(qc, "chief", event);
+  for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(queryKeys.notificationSettings)?.isInvalidated).toBe(false);
+});
+
+it("checks the chat onboarding step again after five seconds", async () => {
+  const qc = createQueryClient();
+  const read = vi.fn(async () => ({}));
+  const client = makeClient({ getOnboarding: read });
+  qc.setQueryData(queryKeys.onboarding, {}, { updatedAt: Date.now() - 6000 });
+  function Chat() {
+    return useOnboarding().isFetchedAfterMount ? "checked" : null;
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Chat />
+    </Wrapper>,
+  );
+  await screen.findByText("checked");
 });

@@ -1,4 +1,5 @@
 import {
+  queryKeys,
   PickPermissionError,
   useApiClient,
   usePlatform,
@@ -19,7 +20,7 @@ import {
   type OutgoingMessage,
   type ReadyMessage,
 } from "./chat-uploads";
-import { chatFileQueryKey, createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
+import { createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
 import { keepSending, keptUploads, stopKeeping } from "./send-later";
 
 interface SelectedFile {
@@ -167,7 +168,7 @@ export function useChatFiles(
       if (!message) return null;
       // The sent tile shows the picture at once, without a download.
       for (const { id, raw, source } of before)
-        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(place, id), raw);
+        if (raw && source.type.startsWith("image/")) qc.setQueryData(queryKeys.chatFile(place, id), raw);
       return {
         text: withFileNames(splitFileNames(message.text), message.files),
         project: message.project,

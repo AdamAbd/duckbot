@@ -124,7 +124,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
           const message = notificationActionMessage(result);
           if (message) toast(message);
           await qc.invalidateQueries({ queryKey: queryKeys.allDesk });
-          await qc.invalidateQueries({ queryKey: ["bots", action.bot, "approvals"] });
+          await qc.invalidateQueries({ queryKey: queryKeys.allApprovals(action.bot) });
         });
       })
       .then((u) => (alive ? (off = u) : u()));

@@ -140,6 +140,7 @@ it.each([
   const page = RELEASE_PAGES.find((item) => item.id === id)!;
   await surface.go(page.path);
   await until(surface, page.ready);
+  if (label === "Reply") await until(surface, `!!document.querySelector(${JSON.stringify(selector)})`);
   const focus = await tabTo(`e.matches(${JSON.stringify(selector)})`);
   if (out) writeFileSync(join(out, id + "-" + label + ".png"), Buffer.from(await surface.screenshot(), "base64"));
   expect(focus).toMatchObject(VISIBLE);

@@ -94,6 +94,7 @@ describe("GroupEngine idempotency key", () => {
     const started = bots.started.length;
     await engine.userMessage("Plan the launch", "key-lost-answer");
     await bots.drain();
+    expect(engine.state().messages.find((m) => m.author.kind === "user")?.idempotencyKey).toBe("key-lost-answer");
     expect(texts(engine)).toEqual(["Plan the launch"]);
     expect(bots.started).toHaveLength(started);
   });

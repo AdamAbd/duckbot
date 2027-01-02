@@ -33,6 +33,7 @@ export const queryKeys = {
   onboarding: ["onboarding"] as const,
   vaultStatus: ["vault", "status"] as const,
   vendors: ["settings", "vendors"] as const,
+  connectionsChecked: ["apps", "checked"] as const,
   apps: ["apps"] as const,
   app: (toolkit: string) => ["apps", "details", toolkit] as const,
   appsWebhook: ["apps", "webhook"] as const,
@@ -60,6 +61,7 @@ export const queryKeys = {
   agents: ["control-plane", "agents"] as const,
   devices: ["devices"] as const,
   notificationSettings: ["settings", "notifications"] as const,
+  thisDevice: ["settings", "this-device"] as const,
   notificationDevices: ["settings", "notification-devices"] as const,
   emailSettings: ["settings", "email"] as const,
   vapidKey: ["notifications", "vapid-key"] as const,
@@ -78,4 +80,55 @@ export const queryKeys = {
   thread: (channel: string, thread: string) => ["channels", channel, "threads", thread] as const,
   reports: ["reports"] as const,
   report: (id: string) => ["reports", id] as const,
+  allUsage: ["usage"] as const,
+  isUsagePeriod: ([root, days]: readonly unknown[]) => root === "usage" && typeof days === "number",
+  passwordReset: ["password-reset"] as const,
+  voices: (vendor?: string, model?: string) => ["settings", "voices", vendor, model] as const,
+  pictureOptions: (vendor?: string, model?: string) => ["settings", "picture-options", vendor, model] as const,
+  mcpSignIn: (id: string | null) => [...queryKeys.mcp, "sign-in", id] as const,
+  consent: (client: string, scope: string) => ["control-plane", "consent", client, scope] as const,
+  adminAnalytics: (period: number) => ["admin", "analytics", period] as const,
+  adminBots: ["admin", "bots"] as const,
+  adminSkills: ["admin", "skills"] as const,
+  skillComparison: (compare?: string, target?: string) => ["admin", "skill-comparison", compare, target] as const,
+  skillCatalog: ["skill-catalog"] as const,
+  readyBots: ["ready-bots"] as const,
+  botShare: (id: string) => ["bot-share", id] as const,
+  sharedBot: (id: string) => ["shared-bot", id] as const,
+  copyUpdate: (id: string) => ["copy-update", id] as const,
+  skillReview: (slug: string) => ["skills", "review", slug] as const,
+  signInMethods: (userId?: string) => ["sign-in-methods", userId] as const,
+  signInIdentity: (provider: string, id: string) => ["sign-in-identity", provider, id] as const,
+  desktopPairing: (id?: string | null) => ["desktop-pairing", id] as const,
+  launchAtLogin: ["launch-at-login"] as const,
+  authProviders: (origin?: string) => ["auth-providers", origin] as const,
+  codingActive: (bot: string) => [...queryKeys.codingRuns(bot), "active"] as const,
+  codingRecent: (bot: string, computer: string) => [...queryKeys.codingRuns(bot), "recent", computer] as const,
+
+  allPictures: ["account-picture"] as const,
+  allDrafts: ["bot-draft"] as const,
+  botDraft: (bot: string) => [...queryKeys.allDrafts, bot] as const,
+  confirmedSettings: (bot: string) => [...queryKeys.botSettings(bot), "confirmed"] as const,
+  memorySummary: (bot: string) => [...queryKeys.memory(bot), "summary"] as const,
+  chatFile: (place: string, id: string) => ["chat-files", place, id] as const,
+  surfaceHistory: (key: readonly unknown[]) => ["surface-history", ...key] as const,
+  historyPage: (key: readonly unknown[], origin: string) => [...key, origin] as const,
+  isMe: ([root]: readonly unknown[]) => root === "me",
+  isBotSettings: ([root, , kind, more]: readonly unknown[]) => root === "bots" && kind === "settings" && !more,
+  isBotMemory: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "memory",
+  isApproval: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "approvals",
+  isSuggestion: ([root, id, kind, picker]: readonly unknown[], trigger: string, bot?: string) =>
+    root === "bots" && (!bot || id === bot) && kind === "suggestions" && picker === trigger,
+  isAssignment: ([root, , kind, scope]: readonly unknown[]) =>
+    root === "bots" && (!kind || kind === "settings" || (kind === "coding-runs" && scope === "active")),
+  refreshOnBotReconnect: ([, , kind]: readonly unknown[]) =>
+    kind !== "history" && kind !== "messages" && kind !== "turns" && kind !== "suggestions",
+  threadId: (key: readonly unknown[]) => key[3],
+  historyFor: (key: readonly unknown[]): readonly unknown[] | undefined => {
+    const [root, bot, kind, thread] = key;
+    if (root === "groups" || root === "channels") return queryKeys.surfaceHistory(key);
+    if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
+      return queryKeys.history(bot, thread);
+    return undefined;
+  },
 };

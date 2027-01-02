@@ -1,4 +1,4 @@
-import { ApiError, queryKeys, useApiClient, useMe, type AppsResponse } from "@duckbot/data";
+import { useSignInIdentity, ApiError, queryKeys, useApiClient, useMe, type AppsResponse } from "@duckbot/data";
 
 import {
   AppLogo,
@@ -13,7 +13,6 @@ import {
   Text,
   toast,
 } from "@duckbot/ui";
-import { useQuery } from "@tanstack/react-query";
 import { Ellipsis, Mail } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useFeaturesConfig } from "../../../app/config";
@@ -74,13 +73,7 @@ function linkProblem(code: string | undefined, name: string, email: string) {
 }
 
 function LinkedIdentity({ account, provider }: { account: { id: string; accountId: string }; provider: Provider }) {
-  const api = useApiClient();
-  const profile = useQuery({
-    queryKey: ["sign-in-identity", provider, account.id],
-    queryFn: () => api.accountLabel(account.id, provider),
-    staleTime: 300_000,
-    retry: false,
-  });
+  const profile = useSignInIdentity(account.id, provider);
   const label =
     profile.data ??
     (profile.isPending

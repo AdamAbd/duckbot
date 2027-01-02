@@ -1,4 +1,4 @@
-import { usePlatform, type ChatFilePlace } from "@duckbot/data";
+import { usePlatform, useChatFileBlob, type ChatFilePlace } from "@duckbot/data";
 import type { ChatFile, ChatFileState } from "@duckbot/domain";
 import {
   AttachmentTile,
@@ -12,7 +12,7 @@ import {
 import { useState } from "react";
 import type { ChatUpload } from "./chat-uploads";
 import { tellSaved } from "../../app/saved";
-import { fileMeta, isGone, useBlobUrl, useChatFileBlob, useFilePreviewContent } from "./file-content";
+import { fileMeta, isGone, useBlobUrl, useFilePreviewContent } from "./file-content";
 
 /** The file in the preview. `local`: a draft file, which this device still has. */
 export interface PreviewFile {

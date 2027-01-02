@@ -295,6 +295,7 @@ export class GroupEngine {
       .map((r) => ({
         id: r.id,
         seq: r.seq,
+        ...(r.authorKind === "user" && r.idempotencyKey ? { idempotencyKey: r.idempotencyKey } : {}),
         groupId: config?.group.id ?? "",
         author:
           r.authorKind === "bot"

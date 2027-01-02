@@ -1,4 +1,4 @@
-import { ApiError, useMe, usePlatform, useUpdateMe, type LaunchAtLogin } from "@duckbot/data";
+import { useLaunchAtLogin, ApiError, useMe, usePlatform, useUpdateMe, type LaunchAtLogin } from "@duckbot/data";
 import type { SendWith, ThemeChoice, UpdateAccountInput } from "@duckbot/domain";
 import {
   Alert,
@@ -23,7 +23,7 @@ import {
   ToggleGroupItem,
   toast,
 } from "@duckbot/ui";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useFeaturesConfig } from "../../../app/config";
@@ -234,12 +234,7 @@ function TimeZoneNotice({ userId, zone }: { userId: string; zone: string }) {
 
 /** Desktop only. The system has the state: the User can change it there at any time. */
 function OpenAtLogin({ launch }: { launch: LaunchAtLogin }) {
-  const status = useQuery({
-    queryKey: ["launch-at-login"],
-    queryFn: () => launch.status(),
-    staleTime: 0,
-    networkMode: "always",
-  });
+  const status = useLaunchAtLogin(launch);
   useOnAppFocus(() => void status.refetch());
   const change = useMutation({
     mutationFn: (on: boolean) => launch.setEnabled(on),
