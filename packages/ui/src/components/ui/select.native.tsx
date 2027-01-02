@@ -84,19 +84,24 @@ function Select({
 }
 
 function SelectTrigger({
+  plain,
   className,
   children,
   size = "default",
   disabled,
   ...props
-}: BoxProps & { size?: "default" | "sm" }) {
+}: BoxProps & { plain?: boolean | undefined; size?: "default" | "sm" }) {
   const invalid = isInvalid(props);
   return (
     <AnchorTrigger
       accessibilityLabel={props["aria-label"]}
       disabled={Boolean(disabled)}
-      hitSlop={TOUCH[size]}
-      className={cn("active:opacity-80", className?.split(" ").includes("w-fit") && "max-w-full self-start")}
+      hitSlop={plain ? undefined : TOUCH[size]}
+      className={cn(
+        "active:opacity-80",
+        plain && "min-w-12 flex-1 focus:ring-2 focus:ring-ring",
+        className?.split(" ").includes("w-fit") && "max-w-full self-start",
+      )}
     >
       <View
         className={cn(
@@ -108,7 +113,7 @@ function SelectTrigger({
         )}
       >
         {children}
-        <ChevronDown size={16} color={COLOR.mutedForeground} />
+        {plain ? null : <ChevronDown size={16} color={COLOR.mutedForeground} />}
       </View>
     </AnchorTrigger>
   );

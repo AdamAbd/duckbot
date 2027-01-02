@@ -133,15 +133,36 @@ export function ChoiceSection({
   );
 }
 
-export function FilterSelect({ options, value, onValueChange, label, className, compactMenu }: FilterSelectProps) {
+export function FilterSelect({
+  plain,
+  options,
+  value,
+  onValueChange,
+  label,
+  className,
+  compactMenu,
+}: FilterSelectProps) {
   return (
     <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="sm" aria-label={label} className={cn("w-auto", className)}>
-        <SelectValue />
+      <SelectTrigger
+        size="sm"
+        aria-label={label}
+        className={cn(
+          plain
+            ? "ml-auto min-w-0 h-5! rounded-sm! border-0 bg-transparent p-0 shadow-none max-md:h-11! max-md:min-w-12 justify-end [&>svg]:hidden"
+            : "w-auto",
+          className,
+        )}
+      >
+        {plain ? (
+          <span className="truncate">{options.find((option) => option.value === value)?.label}</span>
+        ) : (
+          <SelectValue />
+        )}
       </SelectTrigger>
       <SelectContent
         position="popper"
-        align={compactMenu ? "end" : "start"}
+        align={compactMenu || plain ? "end" : "start"}
         className={
           compactMenu ? "w-40 min-w-40 rounded-[14px]! border border-border p-1 ring-0" : "w-[200px] min-w-[200px]"
         }

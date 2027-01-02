@@ -77,6 +77,8 @@ export interface FilterOption {
 
 /** Select-trigger filter with a 200 px menu (Bot filter, Type filter). */
 export interface FilterSelectProps {
+  /** Show only the right-aligned value in a form row. */
+  plain?: boolean;
   /** Short choices in a narrow panel. Keep the menu inside the right edge. */
   compactMenu?: boolean;
   options: FilterOption[];
