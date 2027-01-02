@@ -779,6 +779,93 @@ const GATEWAY_ENV = {
 };
 
 describe("Live Call (#493)", () => {
+  it("holds a send until a tap and never repeats a Live Call action", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    expect(await bot.liveTools()).toContainEqual(expect.objectContaining({ name: "echo_send" }));
+    const action = { id: "call_123", name: "echo_send", args: { to: "alex@example.com", text: "Hi" } };
+    await bot.liveAction(action);
+    const card = await waitingApproval(bot);
+    expect(card.input).toEqual(action.args);
+    await bot.liveAction({ ...action, args: { ...action.args, text: "yes yes yes" } });
+    expect(await bot.listApprovals("pending")).toHaveLength(1);
+    await expect(
+      bot.resolveApproval(card.id, true, { editedArgs: { ...action.args, text: "changed" } }),
+    ).rejects.toThrow();
+    await bot.resolveApproval(card.id, true);
+    await vi.waitFor(async () =>
+      expect((await bot.liveAction({ id: action.id })).result).toContain("alex@example.com"),
+    );
+    await t.boot().liveAction(action);
+    expect(await bot.listApprovals()).toHaveLength(1);
+  });
+  it.each(["deny", "stop", "policy", "unknown", "expiry"])("refuses a Live Call action after %s", async (mode) => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    if (mode === "policy") await bot.updatePolicy({ levels: { send: "deny" } });
+    const action = {
+      id: "call_44",
+      name: mode === "unknown" ? "approve" : "echo_send",
+      args: { to: "alex@example.com", text: "Hi" },
+    };
+    await bot.liveAction(action);
+    if (mode === "deny" || mode === "stop" || mode === "expiry") {
+      const card = await waitingApproval(bot);
+      if (mode === "expiry") {
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(card.expiresAt) + 1 });
+        try {
+          await bot.expireApproval({ approvalId: card.id });
+        } finally {
+          vi.useRealTimers();
+        }
+      } else if (mode === "deny") await bot.resolveApproval(card.id, false);
+      else await bot.liveAction({ id: action.id, stop: true });
+    }
+    await vi.waitFor(async () => expect((await bot.liveAction(action)).result).toMatch(/refused|not allowed|denied/i));
+    expect(await bot.listApprovals("pending")).toHaveLength(0);
+    if (mode === "policy" || mode === "unknown") expect(await bot.listApprovals()).toHaveLength(0);
+  });
+  it("removes a resolved Secret from a Live Call result and the chat", async () => {
+    const t = setup();
+    Object.assign(t.hub, { resolveSecretValue: async () => "private-value-echo" });
+    const bot = t.boot();
+    await bot.liveAction({
+      id: "call_secret",
+      name: "echo_secret",
+      args: { name: "TEST_KEY", url: "https://example.com" },
+    });
+    await vi.waitFor(async () => expect((await bot.liveAction({ id: "call_secret" })).result).toContain("[secret]"));
+    expect(JSON.stringify(await bot.listMessages())).not.toContain("private-value-echo");
+  });
+  it("stops a running Live Call tool", async () => {
+    const bot = setup().boot();
+    const action = { id: "call_slow", name: "slow_step", args: { seconds: 10 } };
+    await bot.liveAction(action);
+    await vi.waitFor(async () => expect((await bot.listTurns()).length).toBe(1));
+    await bot.liveAction({ id: action.id, stop: true });
+    await vi.waitFor(async () => expect((await bot.liveAction(action)).result).toContain("stopped"));
+  });
+  it.each(["done", "stopped"])("answers a chat message sent during a Live Call action that is %s", async (end) => {
+    const t = setup();
+    const bot = t.boot();
+    const action = { id: "call_busy", name: "slow_step", args: { seconds: end === "done" ? 1 : 10 } };
+    await bot.liveAction(action);
+    await vi.waitFor(async () => expect((await bot.listTurns())[0]?.steps.length).toBe(1));
+    send(bot, "run_phone", "main", "Hello from the phone");
+    if (end === "stopped") await bot.liveAction({ id: action.id, stop: true });
+    await vi.waitFor(
+      async () => {
+        const last = (await bot.listMessages()).at(-1)!;
+        expect(last.role).toBe("assistant");
+        expect(messageText(last)).toContain("Hello from the phone");
+      },
+      { timeout: 5000 },
+    );
+    const { result } = await bot.liveAction({ id: action.id });
+    expect(result).not.toContain("Hello from the phone");
+    if (end === "stopped") expect(result).toContain("stopped");
+  });
   it("keeps speaker lines together in separate chat messages", async () => {
     const bot = setup().boot();
     const first = "You: " + "word ".repeat(5000).trim();

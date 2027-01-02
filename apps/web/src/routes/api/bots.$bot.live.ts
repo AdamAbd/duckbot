@@ -8,6 +8,18 @@ export const Route = createFileRoute("/api/bots/$bot/live")({
   server: {
     handlers: {
       OPTIONS: () => preflight(),
+      GET: ({ request, params }) =>
+        withUser(request, API.liveTools.path, async (s) => {
+          const { stub } = await botBySlug(s.userId, params.bot);
+          return json(API.liveTools.response.parse(await stub.liveTools()));
+        }),
+      PATCH: ({ request, params }) =>
+        withUser(request, API.liveAction.path, async (s) => {
+          const { stub } = await botBySlug(s.userId, params.bot);
+          const input = await parseBody(request, API.liveAction.body);
+          if (input instanceof Response) return input;
+          return json(API.liveAction.response.parse(await stub.liveAction(input)));
+        }),
       POST: ({ request, params }) =>
         withUser(request, API.liveToken.path, async (s) => {
           const { stub } = await botBySlug(s.userId, params.bot);

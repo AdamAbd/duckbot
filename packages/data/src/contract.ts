@@ -576,6 +576,30 @@ export const API = {
     response: z.object({ ok: z.literal(true) }),
     summary: "Remove a file from a draft.",
   }),
+  liveTools: route({
+    method: "GET",
+    path: "/api/bots/:bot/live",
+    body: undefined,
+    response: z.array(
+      z.object({ name: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()) }),
+    ),
+    summary: "Tools of this Bot for the Realtime Model.",
+  }),
+  liveAction: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/live",
+    body: z.strictObject({
+      id: z.string().regex(/^[a-zA-Z0-9_-]{1,200}$/),
+      name: z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{1,128}$/)
+        .optional(),
+      args: z.record(z.string(), z.unknown()).optional(),
+      stop: z.boolean().optional(),
+    }),
+    response: z.object({ waiting: z.boolean().optional(), result: z.string().optional() }),
+    summary: "Start, check or stop one Live Call action.",
+  }),
   liveToken: route({
     method: "POST",
     path: "/api/bots/:bot/live",

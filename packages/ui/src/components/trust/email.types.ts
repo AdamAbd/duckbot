@@ -32,6 +32,8 @@ export interface EmailSendPreviewProps {
   status?: "pending" | "sending" | "denying";
   /** The last answer failed. */
   error?: string;
+  /** A Live Call can only send the original email. */
+  fixedInput?: boolean;
   onEdit?: () => void;
   onBodyChange?: (body: string) => void;
   onCancel?: () => void;

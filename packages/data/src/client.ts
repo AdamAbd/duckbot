@@ -414,6 +414,8 @@ export function createApiClient(options: ApiClientOptions) {
       return blob(`${chatFilesPath(place)}?id=${encodeURIComponent(id)}`);
     },
 
+    liveTools: (bot: string) => call("liveTools", { params: { bot } }),
+    liveAction: (bot: string, body: RouteBody<"liveAction">) => call("liveAction", { params: { bot }, body }),
     liveToken: (bot: string) => call("liveToken", { params: { bot } }),
     saveCall: (bot: string, words: string) => call("saveCall", { params: { bot }, body: { words } }),
     /** The words of a recording. The Transcription Model of this Bot writes them, and no server stores the audio. */
