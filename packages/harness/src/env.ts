@@ -79,8 +79,6 @@ export interface HarnessEnv {
   EMAIL?: SendEmail;
   EMAIL_PROVIDER?: string;
   EMAIL_REQUIRE_AUTH?: string;
-  /** Resend API origin (BYOK option). Default `https://api.resend.com`. */
-  RESEND_API_URL?: string;
 
   /** Vectorize index for Long-term Memory (M2). Optional until then. */
   VECTORIZE?: VectorizeIndex;

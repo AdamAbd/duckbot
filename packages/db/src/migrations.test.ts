@@ -281,3 +281,24 @@ describe("Chat position", () => {
     }
   });
 });
+
+it("0030 preserves allowed senders and gives one verified domain to one User", () => {
+  const dir = new URL("../migrations/d1/", import.meta.url);
+  const db = new DatabaseSync(":memory:");
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".sql") && f < "0030")
+    .sort())
+    db.exec(readFileSync(new URL(file, dir), "utf8"));
+  for (const user of ["alice", "bob"])
+    db.exec(`INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('${user}','A','${user}@example.com',1,1,1);
+ INSERT INTO email_settings(user_id,handle,allowed_senders) VALUES ('${user}','${user}','["friend@example.org"]');`);
+  db.exec(readFileSync(new URL("0030_email_domain.sql", dir), "utf8"));
+  expect(db.prepare("SELECT allowed_senders, email_domain FROM email_settings WHERE user_id='alice'").get()).toEqual({
+    allowed_senders: '["friend@example.org"]',
+    email_domain: null,
+  });
+  db.exec("UPDATE email_settings SET email_domain='mail.example.com' WHERE user_id='alice'");
+  expect(() => db.exec("UPDATE email_settings SET email_domain='mail.example.com' WHERE user_id='bob'")).toThrow(
+    /unique/i,
+  );
+});

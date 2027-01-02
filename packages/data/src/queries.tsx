@@ -2446,6 +2446,7 @@ export function useEmailSettings(options: { enabled?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
     ...settings.emailSettingsOptions(api),
+    refetchInterval: (query) => (query.state.data?.connection?.status === "waiting" ? 15000 : false),
     enabled: options.enabled ?? true,
   });
 }

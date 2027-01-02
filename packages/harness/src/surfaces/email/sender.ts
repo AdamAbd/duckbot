@@ -1,3 +1,4 @@
+import { requestResend, ResendFailure } from "./resend";
 import { TemporaryRefusal } from "../messaging";
 import { EMAIL_DAILY_LIMIT_CODE, secondsUntilUtcMidnight } from "@duckbot/domain";
 
@@ -17,7 +18,7 @@ export interface OutboundEmail {
 }
 
 export interface EmailSender {
-  send(mail: OutboundEmail): Promise<{ messageId: string }>;
+  send(mail: OutboundEmail, idempotency?: string): Promise<{ messageId: string }>;
 }
 
 /** A send failure with the provider code (`E_DAILY_LIMIT_EXCEEDED`, `E_RECIPIENT_NOT_ALLOWED`, ...). */
@@ -75,35 +76,41 @@ export function cloudflareSender(binding: SendEmailBinding): EmailSender {
 }
 
 /** BYOK Resend (`POST /emails`). 429 with a daily quota maps to the same daily-limit code. */
-export function resendSender(opts: { apiKey: string; baseUrl?: string; fetch?: typeof fetch }): EmailSender {
-  const base = (opts.baseUrl || "https://api.resend.com").replace(/\/$/, "");
-  const doFetch = opts.fetch ?? fetch;
+export function resendSender(opts: { apiKey: string; fetch?: typeof fetch }): EmailSender {
   return {
-    async send(mail) {
-      const res = await doFetch(`${base}/emails`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${opts.apiKey}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          from: `${mail.from.name} <${mail.from.email}>`,
-          to: [mail.to],
-          subject: mail.subject,
-          text: mail.text,
-          headers: mail.headers,
-        }),
-      });
-      if (res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { id?: string };
-        return { messageId: body.id ?? crypto.randomUUID() };
+    async send(mail, idempotency) {
+      try {
+        const data = await requestResend(
+          opts.apiKey,
+          "/emails",
+          opts.fetch ?? fetch,
+          {
+            from: mail.from.email,
+            to: [mail.to],
+            subject: mail.subject,
+            text: mail.text,
+            headers: mail.headers,
+          },
+          idempotency,
+        );
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !("id" in data) ||
+          typeof data.id !== "string" ||
+          !/^[a-zA-Z0-9-]+$/.test(data.id)
+        )
+          throw new ResendFailure();
+        return { messageId: data.id };
+      } catch (error) {
+        if (error instanceof ResendFailure) {
+          if (error.status === 429 && error.reason === "daily_quota_exceeded")
+            throw new EmailSendError(EMAIL_DAILY_LIMIT_CODE, "Daily email limit reached");
+          if (error.status === 429 && error.reason === "rate_limit_exceeded") throw new TemporaryRefusal(error.retryMs);
+          throw new EmailSendError("RESEND_" + error.status, "Check your Resend connection.");
+        }
+        throw new EmailSendError("RESEND_0", "Check your Resend connection.");
       }
-      const body = (await res.json().catch(() => ({}))) as { name?: string };
-      if (res.status === 429 && /daily/i.test(body.name ?? "")) {
-        throw new EmailSendError(EMAIL_DAILY_LIMIT_CODE, "Daily email limit reached");
-      }
-      if (res.status === 429 && body.name === "rate_limit_exceeded") {
-        const seconds = Number(res.headers.get("retry-after"));
-        throw new TemporaryRefusal(Number.isFinite(seconds) ? seconds * 1000 : 0);
-      }
-      throw new EmailSendError(`RESEND_${res.status}`, "The email service refused the email");
     },
   };
 }

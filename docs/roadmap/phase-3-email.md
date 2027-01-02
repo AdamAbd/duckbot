@@ -2,13 +2,29 @@
 
 [Email flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-936956) · Code and vendor check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section [`Email`](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2449-92283) and in lanes 17.01 to 17.03 and 17.05. Lanes 17.04 and 17.06 show an incoming email. Case 17.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section [`Email`](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2449-92283) and in lanes 17.01 to 17.03 and 17.05. Lanes 17.04 and 17.06 show an incoming email. Case 17.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. M47-2 adds Resend for outgoing email.
 
 **Goal:** The User connects one email service, and all Bots can send and receive email.
 
 [ADR 0016](../adr/0016-email-for-bots-byok.md) has the decision and the vendor limits. [harness.md](../architecture/harness.md) has the rules of the page. This document has the work.
 
-## Current behavior
+## M47-2
+
+Open Settings → Email. Use a subdomain such as `mail.example.com`.
+Use a Resend key with Full access. UserHub encrypts the key in the built-in Vault.
+Duck Bot reads an existing domain or creates a domain for sending.
+Add each record at your DNS provider. Copy the value with the button on its row.
+UserHub checks the records after 30 seconds. The interval increases for up to 12 checks.
+You can close Settings. Select `Check again` for a manual check.
+
+Each address uses the unique Bot slug. A rename keeps the slug.
+A Bot Copy uses its own slug and the domain of its User.
+A deleted Bot has no address. The Approval shows the sender.
+Disconnect removes the local key and stops sending. It keeps the domain in Resend.
+A User who never connected Resend keeps the operator address until M47-8.
+Incoming email on a Resend domain starts in M47-3.
+
+## Behavior before M47-2
 
 | Area | Today |
 |---|---|

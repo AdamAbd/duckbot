@@ -129,6 +129,7 @@ import {
   TurnState,
   UpdateAccountInput,
   EmailSettingsView,
+  ConnectEmail,
   UpdateEmailSettingsInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
@@ -1273,6 +1274,13 @@ export const API = {
     body: undefined,
     response: EmailSettingsView,
     summary: "Settings > Email: Bot addresses, allowed senders, handle, daily send limit.",
+  }),
+  changeEmailConnection: route({
+    method: "POST",
+    path: "/api/email",
+    body: ConnectEmail,
+    response: EmailSettingsView,
+    summary: "Connect Resend or check the domain.",
   }),
   updateEmailSettings: route({
     method: "PATCH",

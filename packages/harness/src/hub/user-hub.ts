@@ -1,3 +1,9 @@
+import type { ConnectEmail } from "@duckbot/domain";
+import { ResendConnection, type StoredEmail } from "../surfaces/email/connection";
+import { fakeResend } from "../surfaces/email/fake-resend";
+import { ResendFailure } from "../surfaces/email/resend";
+import { EmailSendError, type OutboundEmail } from "../surfaces/email/sender";
+import { TemporaryRefusal } from "../surfaces/messaging";
 import { BackgroundRetry } from "../background-retry";
 import type { TriggerRoute } from "../proactivity/engine";
 import { agentStub } from "../rpc";
@@ -1113,6 +1119,68 @@ export class UserHub extends Agent<HarnessEnv> {
       .all()
       .filter((r) => r.botId !== excludeBotId)
       .map((r) => ({ botId: r.botId, memoryId: r.memoryId, content: r.content }));
+  }
+
+  private emailQueue: Promise<unknown> = Promise.resolve();
+  private emailOperation<T>(run: (service: ResendConnection) => Promise<T>): Promise<T> {
+    const next = this.emailQueue.then(() => this.keepAliveWhile(() => run(this.emailService())));
+    this.emailQueue = next.catch(() => {});
+    return next;
+  }
+
+  private emailService() {
+    return new ResendConnection({
+      read: async () => this.ctx.storage.kv.get<StoredEmail>("email:resend"),
+      write: async (state) => this.ctx.storage.kv.put("email:resend", state),
+      seal: (key, id) => this.seal(key, id, "resend"),
+      open: (value, id) => this.unseal<string>(value, id, "resend"),
+      claim: async (domain) => {
+        const result = await this.env.DB.prepare("UPDATE OR IGNORE email_settings SET email_domain=?1 WHERE user_id=?2")
+          .bind(domain, this.userId)
+          .run();
+        return result.meta.changes === 1;
+      },
+      schedule: async (seconds, id, attempt) => {
+        await this.schedule(seconds, "checkEmailDomain", { id, attempt });
+      },
+      transport: this.env.ENVIRONMENT !== "production" && this.env.EMAIL_PROVIDER === "fake" ? fakeResend() : fetch,
+    });
+  }
+
+  async emailConnection() {
+    return this.emailService().view();
+  }
+
+  async changeEmailConnection(input: ConnectEmail) {
+    return this.emailOperation(async (service) => {
+      try {
+        await service.change(input);
+        return null;
+      } catch (error) {
+        if (error instanceof ResendFailure) return error.message;
+        if (
+          error instanceof Error &&
+          ["Disconnect Resend first.", "This domain is already connected."].includes(error.message)
+        )
+          return error.message;
+        return "Could not connect to Resend. Try again.";
+      }
+    });
+  }
+
+  async checkEmailDomain({ id, attempt }: { id: string; attempt: number }) {
+    if (!this.accountDeletion.stopped) await this.emailOperation((service) => service.tick(id, attempt));
+  }
+
+  async sendResend(mail: OutboundEmail, idempotency: string) {
+    return this.emailOperation(async (service) => {
+      try {
+        return await service.send(mail, idempotency);
+      } catch (error) {
+        if (error instanceof TemporaryRefusal) return { retry: error.retryAfterMs };
+        return { code: error instanceof EmailSendError ? error.code : "E_SENDER_CONNECTION" };
+      }
+    });
   }
 
   // ---------------------------------------------------------------- Vault
@@ -5166,5 +5234,6 @@ guardEvents(
     "continueDataDownload",
     "continueAccountDeletion",
     "retrySecretAnswer",
+    "checkEmailDomain",
   ],
 );

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { historyPage } from "../surfaces/history";
 import { BackgroundRetry } from "../background-retry";
 import { agentStub } from "../rpc";
@@ -252,7 +253,9 @@ import type {
   SurfaceRunEvent,
 } from "../team/surface";
 import { teamTools, type TeamPort } from "../team/tools";
-import { emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
+import { TemporaryRefusal } from "../surfaces/messaging";
+import { SendEmailInput, botEmailAddress } from "@duckbot/domain";
+import { EmailSendError, emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
 
 /** What the User sends with `approved`: changed arguments, or the selected time of a Routine card. */
 type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "account"> & {
@@ -2028,6 +2031,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     const asked = store.get(id);
     if (asked?.runId && this.isLiveTurn(asked.runId) && (answer.editedArgs !== undefined || answer.fromNotification))
       throw codedError("conflict", "Answer the original card in Duck Bot.");
+    if (approved && asked?.toolName === "send_email" && answer.editedArgs !== undefined) {
+      const original = asked.input as { from?: string };
+      answer = { editedArgs: { ...SendEmailInput.parse(answer.editedArgs), from: original.from } };
+    }
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
       // An error leaves the card open. The User approves only the values on the card, never edited ones.
@@ -2926,9 +2933,18 @@ export class BotAgent extends Agent<HarnessEnv> {
     tools.push(...teamTools(this.teamPort()));
     // M8 Email Surface: `send_email` (Action Class `send`, always the send-preview card).
     const email = emailConfig(this.env);
-    if (email.domain) {
+    const connection = await hub.emailConnection?.();
+    if (email.domain || connection) {
+      const store = new EmailStore(this.env.DB);
       tools.push(
         ...emailTools({
+          from: async () => {
+            const bot = await store.bot(this.ids.userId, { id: this.ids.botId });
+            const handle = await store.handleOf(this.ids.userId);
+            const current = await hub.emailConnection();
+            if (!bot || !handle || (current && current.status !== "verified")) return "Check Email in Settings";
+            return current ? bot.slug + "@" + current.domain : botEmailAddress(bot.slug, handle, email.domain);
+          },
           failed: async (result, ctx) => {
             await (
               await this.hub()
@@ -2942,13 +2958,36 @@ export class BotAgent extends Agent<HarnessEnv> {
               meta: { source: "Email", threadId: ctx.threadId },
             });
           },
-          send: (input, ctx) =>
-            sendBotEmail(
+          send: async (input, ctx) => {
+            const current = await hub.emailConnection();
+            const approved = ctx.approvedInput as { from?: string } | undefined;
+            if (!approved?.from || (current && current.status !== "verified"))
+              return {
+                status: "not-sent",
+                reason: "not-configured",
+                message: "Check your email connection in Settings. The email was not sent.",
+              };
+            const idempotency = createHash("sha256")
+              .update(JSON.stringify([ctx.userId, ctx.botId, ctx.runId, ctx.toolCallId]))
+              .digest("hex");
+            return sendBotEmail(
               {
-                store: new EmailStore(this.env.DB),
+                store,
                 kv: this.env.KV,
-                domain: email.domain,
-                sender: emailSenderFor(this.env, ctx.resolveSecret),
+                domain: current?.domain ?? email.domain,
+                approvedFrom: approved.from,
+                connected: !!current,
+                idempotency,
+                sender: current
+                  ? async () => ({
+                      send: async (mail) => {
+                        const result = await hub.sendResend(mail, idempotency);
+                        if ("retry" in result) throw new TemporaryRefusal(result.retry);
+                        if ("code" in result) throw new EmailSendError(result.code, "Check your Resend connection.");
+                        return result;
+                      },
+                    })
+                  : emailSenderFor(this.env, ctx.resolveSecret),
                 signal: ctx.signal,
                 sent: (start) => void this.keepAliveWhile(() => measureService(this.env.DB, "Email", start)),
               },
@@ -2958,7 +2997,8 @@ export class BotAgent extends Agent<HarnessEnv> {
                 threadId: emailContext(this.surfaceOf(ctx.runId)) ?? ctx.threadId,
               },
               input,
-            ),
+            );
+          },
         }),
       );
     }

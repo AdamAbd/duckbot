@@ -37,7 +37,6 @@ import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
 import { DataDownloadDialog } from "./data-download";
 import { DeleteAccountDialog } from "./delete-account";
-import { EmailSection } from "./email";
 import { NameAndPictureDialog } from "./name-and-picture";
 import { useLinkMethod } from "./sign-in-methods";
 import { inSentence, useSignInMethods } from "./use-sign-in-methods";
@@ -232,7 +231,6 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
       </Box>
       {failed.length > 0 ? retry : null}
       {rows.length > 0 ? <ListSection items={rows} /> : null}
-      <EmailSection />
       <ListSection
         items={[
           {

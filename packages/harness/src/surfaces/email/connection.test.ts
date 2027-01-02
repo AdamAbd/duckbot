@@ -1,0 +1,89 @@
+import { it, expect } from "vite-plus/test";
+import { ResendConnection, type StoredEmail } from "./connection";
+import type { SealedSecret } from "../../permissions/vault-crypto";
+
+it("keeps verification on the server, stops after verification and refuses a second owner", async () => {
+  const owners = new Map<string, string>();
+  const checks: number[] = [];
+  let verified = false;
+  let calls = 0;
+  function account(user: string) {
+    let saved: StoredEmail | undefined;
+    return new ResendConnection({
+      read: async () => saved,
+      write: async (state) => {
+        saved = state;
+      },
+      seal: async () => ({}) as SealedSecret,
+      open: async () => "re_private",
+      schedule: async (seconds) => {
+        checks.push(seconds);
+      },
+      claim: async (domain) => {
+        if (domain && owners.has(domain) && owners.get(domain) !== user) return false;
+        if (domain) owners.set(domain, user);
+        return true;
+      },
+      transport: (async (url) => {
+        calls++;
+        if (String(url).includes("?")) return Response.json({ data: [{ id: "abc", name: "mail.example.com" }] });
+        if (String(url).endsWith("verify")) return Response.json({ id: "abc" });
+        return Response.json({
+          id: "abc",
+          name: "mail.example.com",
+          status: verified ? "verified" : "pending",
+          records: [],
+        });
+      }) as typeof fetch,
+    });
+  }
+  const alice = account("alice"),
+    bob = account("bob");
+  const input = { action: "connect", key: "re_private", domain: "mail.example.com" } as const;
+  await alice.change(input);
+  expect(await bob.view()).toBeUndefined();
+  expect(JSON.stringify(await alice.view())).not.toContain("re_private");
+  await alice.tick("abc", 0);
+  expect(checks).toEqual([30, 60]);
+  verified = true;
+  await alice.tick("abc", 1);
+  expect((await alice.view())?.status).toBe("verified");
+  const before = calls;
+  await alice.tick("abc", 2);
+  expect(calls).toBe(before);
+  await expect(bob.change(input)).rejects.toThrow("already connected");
+  expect(await bob.view()).toBeUndefined();
+  await alice.change({ action: "disconnect" });
+  expect((await alice.view())?.status).toBe("disconnected");
+  const removed = calls;
+  await alice.tick("abc", 0);
+  expect(calls).toBe(removed);
+});
+
+it("ends automatic checks after twelve attempts even when DNS never changes", async () => {
+  let stored: StoredEmail | undefined;
+  const delays: number[] = [];
+  const service = new ResendConnection({
+    read: async () => structuredClone(stored),
+    write: async (value) => {
+      stored = value;
+    },
+    seal: async () => ({}) as SealedSecret,
+    open: async () => "re_private",
+    claim: async () => true,
+    schedule: async (seconds) => {
+      delays.push(seconds);
+    },
+    transport: (async (url) =>
+      Response.json(
+        String(url).includes("?")
+          ? { data: [], has_more: false }
+          : { id: "dns", name: "mail.example.com", status: "pending", records: [] },
+      )) as typeof fetch,
+  });
+  await service.change({ action: "connect", domain: "mail.example.com", key: "re_private" });
+  await service.change({ action: "check" });
+  for (let i = 0; i < 15; i++) await service.tick("dns", i);
+  expect(delays).toEqual([30, 60, 120, 240, 480, 960, 1800, 3600, 7200, 14400, 28800, 43200]);
+  expect((await service.view())?.status).toBe("failed");
+});

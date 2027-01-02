@@ -65,6 +65,8 @@ const migrations = readdirSync(D1_MIGRATIONS)
 type BotId = "bot_a" | "bot_b";
 
 class World {
+  connection?: { domain: string; status: string; records: never[] };
+  readonly sendResend = vi.fn(async (_mail: unknown, _id: string) => ({ messageId: "test" }));
   readonly d1 = new DatabaseSync(":memory:");
   readonly desk: PutDeskItemInput[] = [];
   /** `before`: the call does not reach the Bot. `after`: the Bot works, and its answer does not arrive. */
@@ -123,6 +125,8 @@ class World {
     } as unknown as HarnessEnv;
     const hub = new Proxy(
       {
+        emailConnection: async () => this.connection,
+        sendResend: this.sendResend,
         getTimezone: async () => "UTC",
         appsConfigured: async () => false,
         secretValuesForRedaction: async () => [],
@@ -501,4 +505,32 @@ it("shows an uncertain send on Desk without sending again or exposing the messag
   const notice = w.desk.find((item) => item.title === "Email delivery is uncertain");
   expect(notice?.body).toContain("Check");
   expect(JSON.stringify(notice)).not.toMatch(/someone@|Private reply/);
+});
+
+it.each([true, false])("uses the approved Bot address and never falls back when connected=%s", async (connected) => {
+  const w = new World();
+  const operator = vi.fn(async () => ({ messageId: "operator" }));
+  w.connectEmail(operator);
+  w.connection = { domain: "mail.example.com", status: "verified", records: [] };
+  w.d1.exec("UPDATE bots SET name='Same name' WHERE user_id='user_1'");
+  const bot = w.bot("bot_a");
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  const input = { to: "friend@example.org", subject: "Report", body: "Draft" };
+  await w.deliver("bot_a", { body: `/tool send_email ${JSON.stringify(input)}` });
+  await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["waiting"]));
+  const [card] = await bot.listApprovals("pending");
+  expect(card?.input).toMatchObject({ ...input, from: "bot-a@mail.example.com" });
+  expect(w.sendResend).not.toHaveBeenCalled();
+  if (!connected) w.connection = { domain: "", status: "disconnected", records: [] };
+  await bot.resolveApproval(card!.id, true);
+  await vi.waitFor(() => expect(w.turns("bot_a").length).toBe(2));
+  if (connected)
+    await vi.waitFor(() =>
+      expect(w.sendResend).toHaveBeenCalledWith(
+        expect.objectContaining({ from: { email: "bot-a@mail.example.com", name: "Same name" } }),
+        expect.any(String),
+      ),
+    );
+  else expect(w.sendResend).not.toHaveBeenCalled();
+  expect(operator).not.toHaveBeenCalled();
 });

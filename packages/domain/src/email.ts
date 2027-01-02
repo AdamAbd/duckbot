@@ -37,8 +37,46 @@ export const BotEmailAddress = z.object({
 });
 export type BotEmailAddress = z.infer<typeof BotEmailAddress>;
 
+export const EmailDomain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(189)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
+
+export const ConnectEmail = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("connect"),
+    domain: EmailDomain,
+    key: z
+      .string()
+      .trim()
+      .regex(/^re_[A-Za-z0-9_-]{1,250}$/),
+  }),
+  z.object({ action: z.literal("check") }),
+  z.object({ action: z.literal("disconnect") }),
+]);
+export type ConnectEmail = z.infer<typeof ConnectEmail>;
+
+export const EmailRecord = z.object({
+  record: z.string(),
+  type: z.string(),
+  name: z.string(),
+  value: z.string(),
+  ttl: z.union([z.string(), z.number()]),
+  priority: z.number().nullable().optional(),
+  status: z.string(),
+});
+export const EmailConnection = z.object({
+  domain: z.string(),
+  status: z.enum(["waiting", "verified", "failed", "disconnected"]),
+  records: z.array(EmailRecord),
+});
+export type EmailConnection = z.infer<typeof EmailConnection>;
+
 /** `GET /api/email`. `configured` is false until the owner sets `EMAIL_DOMAIN`. */
 export const EmailSettingsView = z.object({
+  connection: EmailConnection.optional(),
   configured: z.boolean(),
   domain: z.string().nullable(),
   handle: z.string().nullable(),

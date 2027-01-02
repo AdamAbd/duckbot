@@ -1,0 +1,224 @@
+import { useApiClient, usePlatform } from "@duckbot/data";
+import { EmailDomain, type EmailConnection, type ConnectEmail } from "@duckbot/domain";
+import { AppLogo, Box, Button, copyText, Icon, ListSection, Text, toast, useIsMobile } from "@duckbot/ui";
+import { Check, CircleCheck, CircleAlert, Clock, Copy } from "lucide-react";
+import { useState } from "react";
+import { errorMessage, MaskedField, TextField, useMaskedValue } from "../parts";
+import { FormDialog } from "../unsaved";
+
+export function CopyEmail({ name, value }: { name: string; value: string }) {
+  return (
+    <Button
+      variant="outline"
+      size="icon-sm"
+      aria-label={"Copy " + name}
+      onClick={async () => {
+        if (await copyText(value)) toast.success("Copied");
+        else toast.error("Could not copy. Try again.");
+      }}
+    >
+      <Icon as={Copy} />
+    </Button>
+  );
+}
+
+function Services({ connect }: { connect: () => void }) {
+  const mobile = useIsMobile();
+  return (
+    <>
+      <Text className="text-sm text-muted-foreground">
+        Give your Bots their own email addresses. Connect a service to use your domain.
+      </Text>
+      <Box className={mobile ? "flex flex-col gap-3" : "flex flex-row items-start gap-3"}>
+        {["Cloudflare Email", "Resend"].map((name, index) => {
+          const first = index === 0;
+          const lines = first
+            ? [
+                "Duck Bot adds the records for you",
+                "Receiving is unlimited",
+                "Needs a domain on Cloudflare",
+                "Needs a paid plan to email anyone",
+              ]
+            : ["Works with any domain", "You add the records yourself", "Received email uses your limit too"];
+          return (
+            <Box
+              key={name}
+              className={
+                "flex flex-col gap-3 rounded-surface border border-border p-4 " + (mobile ? "" : "min-w-0 flex-1")
+              }
+            >
+              <Box className="flex flex-row items-center gap-2.5">
+                {first ? <AppLogo app="cloudflare" size={20} /> : <AppLogo app="resend" size={20} />}
+                <Text className="flex-1 text-sm font-medium">{name}</Text>
+                {first ? (
+                  <Text className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Recommended</Text>
+                ) : null}
+              </Box>
+              <Box className="flex flex-col gap-1.5">
+                {lines.map((line, i) => (
+                  <Box key={line} className="flex flex-row items-center gap-2">
+                    <Icon as={i < (first ? 2 : 1) ? Check : CircleAlert} className="size-4 text-muted-foreground" />
+                    <Text className="flex-1 text-sm text-muted-foreground">{line}</Text>
+                  </Box>
+                ))}
+              </Box>
+              <Button
+                disabled={first}
+                aria-label={"Connect " + name}
+                variant={first ? "default" : "outline"}
+                size="sm"
+                onClick={first ? undefined : connect}
+              >
+                Connect
+              </Button>
+            </Box>
+          );
+        })}
+      </Box>
+    </>
+  );
+}
+
+export function EmailService({ connection, reload }: { connection?: EmailConnection; reload: () => Promise<unknown> }) {
+  const api = useApiClient();
+  const platform = usePlatform();
+  const masked = useMaskedValue();
+  const [domain, setDomain] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const change = async (input: ConnectEmail) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.changeEmailConnection(input);
+      setAdding(false);
+      await reload();
+    } catch (e) {
+      const message = errorMessage(e, "Could not connect to Resend. Try again.");
+      if (input.action === "connect") setError(message);
+      else toast.error(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = () => {
+    const parsed = EmailDomain.safeParse(domain);
+    if (!parsed.success) return setError("Enter a domain such as mail.example.com.");
+    const key = masked.take();
+    if (!key) return setError("Enter a Full access key.");
+    void change({ action: "connect", domain: parsed.data, key });
+  };
+  if (!connection || connection.status === "disconnected")
+    return (
+      <>
+        {connection ? <Text>Resend is disconnected. Your Bots cannot send email.</Text> : null}
+        <Services
+          connect={() => {
+            setAdding(true);
+            setError("");
+          }}
+        />
+        {adding ? (
+          <FormDialog
+            title="Connect Resend"
+            description="Duck Bot keeps the key in your Vault."
+            unsaved={masked.typed || !!domain}
+            onClose={() => {
+              masked.take();
+              setAdding(false);
+              setDomain("");
+            }}
+            primaryAction={{ label: "Continue", loading: busy, loadingLabel: "Connecting…", onAction: submit }}
+          >
+            <MaskedField
+              id="resend-key"
+              label="Full access key"
+              placeholder="re_••••••••••••••••"
+              masked={masked}
+              autoFocus
+              disabled={busy}
+              onEnter={submit}
+              error={error}
+            />
+            <Text className="text-sm text-muted-foreground">Full access lets Bots read the email they receive.</Text>
+            <Button variant="link" size="sm" onClick={() => void platform.openExternal("https://resend.com/api-keys")}>
+              Make a key at Resend
+            </Button>
+            <TextField
+              id="email-domain"
+              label="Subdomain or domain"
+              placeholder="mail.example.com"
+              hint="Use a subdomain to keep your inbox separate."
+              value={domain}
+              onChange={setDomain}
+              onEnter={submit}
+            />
+          </FormDialog>
+        ) : null}
+      </>
+    );
+  const { status, records } = connection;
+  const verified = status === "verified";
+  const found = records.filter((r) => r.status === "verified").length;
+  return (
+    <>
+      <ListSection
+        items={[
+          {
+            id: "resend",
+            title: verified ? "Resend" : connection.domain,
+            media: <AppLogo app="resend" size={20} />,
+            description: verified
+              ? connection.domain + " · Sends email"
+              : status === "failed"
+                ? "Verification failed. Check the records and try again."
+                : found + " of " + records.length + " records found",
+            actions: (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void change({ action: verified ? "disconnect" : "check" })}
+              >
+                {verified ? "Disconnect" : "Check again"}
+              </Button>
+            ),
+          },
+        ]}
+      />
+      {verified ? null : (
+        <>
+          <Text className="text-sm text-muted-foreground">
+            Add these records where you bought your domain. It can take a few hours. You can close this page.
+          </Text>
+          <ListSection
+            legend="Send"
+            items={records.map((r, i) => ({
+              id: r.type + r.name + i,
+              media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
+              title: r.name,
+              description: (
+                <Text className="break-all text-sm text-muted-foreground">
+                  {r.type +
+                    " · " +
+                    (r.status === "verified" ? "Found" : "Waiting") +
+                    " · TTL " +
+                    r.ttl +
+                    (r.priority == null ? "" : " · Priority " + r.priority) +
+                    "\n" +
+                    r.value}
+                </Text>
+              ),
+              actions: <CopyEmail name={r.type + " " + r.name} value={r.value} />,
+            }))}
+          />
+          <Button variant="outline" disabled={busy} onClick={() => void change({ action: "disconnect" })}>
+            Stop
+          </Button>
+        </>
+      )}
+    </>
+  );
+}

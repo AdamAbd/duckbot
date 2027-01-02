@@ -213,6 +213,9 @@ export async function sendBotEmail(
     kv: KVNamespace;
     domain: string;
     sender: () => Promise<EmailSender>;
+    connected?: boolean;
+    approvedFrom?: string;
+    idempotency?: string;
     sent?: (started: number) => void;
     signal?: AbortSignal;
     wait?: (ms: number) => Promise<void>;
@@ -227,6 +230,9 @@ export async function sendBotEmail(
   if (!deps.domain || !handle || !bot) {
     return { status: "not-sent", reason: "not-configured", message: "Email is not set up for this Bot." };
   }
+  const from = deps.connected ? bot.slug + "@" + deps.domain : botEmailAddress(bot.slug, handle, deps.domain);
+  if (deps.approvedFrom !== undefined && from !== deps.approvedFrom)
+    return { status: "not-sent", reason: "not-configured", message: "The sender changed. Check Email in Settings." };
   let thread: { id: string; subject: string } | null = null;
   const headers: Record<string, string> = {};
   let references: string[] = [];
@@ -255,13 +261,16 @@ export async function sendBotEmail(
     const start = now().getTime();
     const sent = await deliverMessage(
       () =>
-        sender.send({
-          from: { email: botEmailAddress(bot.slug, handle, deps.domain), name: bot.name },
-          to,
-          subject: input.subject,
-          text: input.body,
-          headers,
-        }),
+        sender.send(
+          {
+            from: { email: from, name: bot.name },
+            to,
+            subject: input.subject,
+            text: input.body,
+            headers,
+          },
+          deps.idempotency,
+        ),
       deps.signal,
       deps.wait,
     );
@@ -272,13 +281,19 @@ export async function sendBotEmail(
     const code = error instanceof EmailSendError ? error.code : temporary ? "E_RATE_LIMIT_EXCEEDED" : "E_UNKNOWN";
     logEvent("warn", "email.send_failed", { botId: ids.botId, code });
     if (code === EMAIL_DAILY_LIMIT_CODE) {
-      await markDailyLimit(deps.kv, now());
+      if (!deps.connected) await markDailyLimit(deps.kv, now());
       return {
         status: "not-sent",
         reason: "daily-limit",
         message: "Daily email limit reached. The email was not sent. Try again tomorrow.",
       };
     }
+    if (deps.connected && isRefusal(code))
+      return {
+        status: "not-sent",
+        reason: "refused",
+        message: "Check your Resend connection in Settings. The email was not sent.",
+      };
     if (requested && !temporary && !isRefusal(code)) {
       return { status: "uncertain", message: "Check the email service before you send this email again." };
     }

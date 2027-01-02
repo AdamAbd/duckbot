@@ -27,7 +27,7 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens the same page as before for each link", () => {
     expect(view("settings=account")).toEqual(first("account"));
-    for (const tab of ["general", "notifications", "models", "apps", "skills", "vault", "computers", "usage"])
+    for (const tab of ["general", "notifications", "models", "apps", "skills", "email", "vault", "computers", "usage"])
       expect(view(`settings=${tab}`)).toEqual(first(tab));
     expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
     expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));

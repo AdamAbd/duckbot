@@ -21,6 +21,7 @@ import {
   Brain,
   Gauge,
   KeyRound,
+  Mail,
   Monitor,
   SlidersHorizontal,
   UserRound,
@@ -51,6 +52,7 @@ import { ProviderBar, ProviderPage } from "./pages/provider";
 import { MakeSkillPage, UploadSkillPage, AddSkillPage, SkillPage, SkillReviewPage, SkillsPage } from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
+import { EmailSection } from "./pages/email";
 import { VaultPage } from "./pages/vault";
 import {
   useCached,
@@ -260,7 +262,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         params: DEVICES,
       },
       { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
-      { label: "Allowed senders", words: ["email", "Bot address"] },
       { label: "Download your data", words: ["export", "ZIP", "copy"], params: { data: "download" } },
       { label: "Log out", words: ["sign out"] },
       { label: "Delete account" },
@@ -649,6 +650,15 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { label: "Installed Skills", params: { show: "installed" } },
       { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } },
     ],
+  },
+  {
+    id: "email",
+    group: "Bots",
+    label: "Email",
+    description: "Email addresses for your Bots.",
+    icon: Mail,
+    pages: [{ Page: EmailSection }],
+    settings: [{ label: "Allowed senders", words: ["Resend", "Cloudflare Email", "Bot address", "domain"] }],
   },
   {
     id: "vault",
