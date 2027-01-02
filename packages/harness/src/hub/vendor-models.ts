@@ -3,6 +3,8 @@ import {
   isVisibleModelType,
   MODEL_CATALOG,
   modelType,
+  OptionalReleaseDate,
+  OptionalTokenLimit,
   providerOf,
   type ModelCatalog,
   type ModelSlots,
@@ -27,12 +29,23 @@ interface CatalogModel {
   task?: { name?: string };
   architecture?: { output_modalities?: string[] };
   modalities?: { output?: string[] };
+  context_length?: unknown;
+  created?: unknown;
+  top_provider?: { max_completion_tokens?: unknown };
+  context_window?: unknown;
+  max_tokens?: unknown;
+  released?: unknown;
+  properties?: Array<{ property_id?: unknown; value?: unknown }>;
 }
 
-/** A Model of the live list. `type` is absent when the vendor gives none. */
+/** A Model of the live list. `type` and limit fields are absent when the vendor gives none. */
 export interface ListedModel {
   id: string;
   type?: ModelType;
+  contextWindow?: number;
+  maxInput?: number;
+  maxOutput?: number;
+  released?: string;
 }
 
 const WORKERS_TASKS: Record<string, ModelType> = {
@@ -69,6 +82,52 @@ function listedType(vendor: ModelVendor, m: CatalogModel): ModelType | undefined
   // The first output is the main one: `image, text` makes pictures, and `text, image` is a router.
   const output = m.architecture?.output_modalities?.[0];
   return output ? (OPENROUTER_OUTPUTS[output] ?? "other") : undefined;
+}
+
+/** Parse a positive whole number or numeric string (Workers AI encodes `context_window` as a string). */
+function parseLimit(value: unknown): number | undefined {
+  const num = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
+  return OptionalTokenLimit.parse(num);
+}
+
+/** Convert a Unix timestamp in seconds to a validated UTC `YYYY-MM-DD` date. */
+function parseUnixDate(seconds: unknown): string | undefined {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return undefined;
+  const date = new Date(seconds * 1000);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return OptionalReleaseDate.parse(date.toISOString().slice(0, 10));
+}
+
+/** Token limits and release date from the live list of a vendor, without extra requests. */
+function listedMetadata(vendor: ModelVendor, m: CatalogModel): Omit<ListedModel, "id" | "type"> {
+  if (vendor === "openrouter") {
+    const contextWindow = parseLimit(m.context_length);
+    const maxOutput = parseLimit(m.top_provider?.max_completion_tokens);
+    const released = parseUnixDate(m.created);
+    return {
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxOutput !== undefined ? { maxOutput } : {}),
+      ...(released !== undefined ? { released } : {}),
+    };
+  }
+  if (vendor === "vercel-ai-gateway") {
+    const contextWindow = parseLimit(m.context_window);
+    const maxOutput = parseLimit(m.max_tokens);
+    // `released` is the model release date; `created` is when Vercel added the entry.
+    const released = parseUnixDate(m.released);
+    return {
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxOutput !== undefined ? { maxOutput } : {}),
+      ...(released !== undefined ? { released } : {}),
+    };
+  }
+  if (vendor === "workers-ai") {
+    // Workers AI exposes `context_window` in `properties`; it gives no max output or vendor release date.
+    const prop = m.properties?.find((p) => p.property_id === "context_window")?.value;
+    const contextWindow = parseLimit(prop);
+    return contextWindow !== undefined ? { contextWindow } : {};
+  }
+  return {};
 }
 
 function listUrls(vendor: ModelVendor, baseURL: string): string[] {
@@ -124,7 +183,8 @@ export async function discoverModels(
     const type = listedType(vendor, m);
     const kind = modelType({ vendor, model: id }, catalog, type);
     if (!isVisibleModelType(kind, { vendor, model: id })) continue;
-    models.set(id, type ? { id, type } : { id });
+    const meta = listedMetadata(vendor, m);
+    models.set(id, { id, ...(type ? { type } : {}), ...meta });
   }
   if (!models.size) throw new Error("No models found");
   return [...models.values()];
