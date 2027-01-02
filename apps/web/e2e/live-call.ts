@@ -169,7 +169,8 @@ export async function liveCall(
   b.waitText("Listening");
   emit("error", { error: { type: "invalid_request_error", message: "Invalid event" } });
   emit("conversation.item.input_audio_transcription.completed", { transcript: "The last words." });
-  b.js("window.join=null;window.channel.onclose()??true");
+  b.js("Object.assign(window,{join:null})===window");
+  b.js("window.channel.onclose()??true");
   b.waitText("Connecting again…");
   b.waitFor("window.closedPeer && window.track.stopped");
   shot("B63");
