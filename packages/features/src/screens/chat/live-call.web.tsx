@@ -1,0 +1,189 @@
+import { useApiClient } from "@duckbot/data";
+import { ActionDialog, Button, DuckAvatar, toast } from "@duckbot/ui";
+import { liveAdapter } from "@duckbot/data/live-call";
+import { useRealtimeChat } from "@tanstack/ai-react";
+import { MessageSquare, Mic, MicOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useUserText } from "../../app/config";
+import type { LiveCallCloseReason, LiveCallProps } from "./live-call.types";
+
+const NOTICE = "live.openai";
+const bars = [4, 24, 9, 6, 11, 16, 20, 26, 13, 7, 15, 5, 10, 28, 14, 21, 8, 5, 11, 6];
+
+export function LiveCall({ bot, name, character, voice, onConnected, onClose }: LiveCallProps) {
+  const api = useApiClient();
+  const user = useUserText();
+  const [joining, setJoining] = useState(() => !!user.get(NOTICE));
+  const [muted, setMuted] = useState(false);
+  const [captions, setCaptions] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const ended = useRef(false);
+  const connected = useRef(false);
+  // A channel can close before React renders the last finalized message.
+  const words = useRef<string[]>([]);
+  const chat = useRealtimeChat({
+    adapter: liveAdapter,
+    voice,
+    instructions: `You are ${name}, an AI voice in Duck Bot. You have no tools or access to previous chat messages. Never claim to perform actions.`,
+    getToken: async () => {
+      const { token, expiresAt, model } = await api.liveToken(bot);
+      if (expiresAt <= Date.now() || ended.current || !user.isOpen) throw new Error("Call unavailable");
+      return { token, expiresAt, provider: "openai", config: { model } };
+    },
+    onMessage: (message) => {
+      const text = message.parts
+        .map((part) => (part.type === "audio" ? part.transcript : part.type === "text" ? part.content : ""))
+        .join("")
+        .trim();
+      if (text) words.current.push((message.role === "user" ? "You" : name) + ": " + text);
+    },
+    onConnect: () => {
+      connected.current = true;
+      user.set(NOTICE, "1");
+      onConnected?.();
+    },
+    onError: (error) => {
+      if (connected.current && error.name === "OpenAIRealtimeEventError") return;
+      finish(connected.current ? "ended" : error.message.includes("Microphone access required") ? "blocked" : "failed");
+    },
+  });
+  const { connect, disconnect, status } = chat;
+  useEffect(() => {
+    const leave = () => {
+      ended.current = true;
+      void disconnect();
+      onClose();
+    };
+    const forget = user.onClose(leave);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      forget();
+      window.removeEventListener("pagehide", leave);
+    };
+  }, [user, disconnect, onClose]);
+  useEffect(() => {
+    if (!joining) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && !ended.current)
+        void connect().catch(() => {
+          /* onError handles the failure. */
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [joining, connect]);
+  useEffect(() => {
+    if (status !== "connected") return;
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [status]);
+  function finish(reason?: LiveCallCloseReason) {
+    if (ended.current) return;
+    ended.current = true;
+    void disconnect();
+    onClose(reason);
+    if (connected.current && words.current.length)
+      void api
+        .saveCall(bot, words.current.join("\n\n"))
+        .catch(() => toast.error("Couldn’t save the words of this call."));
+  }
+  const end = () => finish();
+  if (status !== "connected")
+    return (
+      <ActionDialog
+        open
+        wide
+        title={"Talk with " + name}
+        onOpenChange={(open) => {
+          if (!open) end();
+        }}
+        description="You hear an AI voice. OpenAI gets the sound of the call."
+        primaryAction={{
+          label: "Start",
+          loading: joining,
+          loadingLabel: "Connecting…",
+          cancelWhileLoading: true,
+          onAction: () => setJoining(true),
+        }}
+        secondaryAction={{ label: "Not now", onAction: end }}
+      >
+        <div className="divide-y rounded-surface border px-3 text-sm">
+          <div className="flex items-center gap-3 py-3">
+            <MessageSquare className="size-4 shrink-0" />
+            End the call to save the words in this chat.
+          </div>
+          <div className="flex items-center gap-3 py-3">
+            <MicOff className="size-4 shrink-0" />
+            Duck Bot does not save the sound.
+          </div>
+        </div>
+      </ActionDialog>
+    );
+  const state = muted
+    ? "You are muted"
+    : chat.mode === "thinking"
+      ? "Thinking…"
+      : chat.mode === "speaking"
+        ? "Speaking"
+        : "Listening";
+  const level = chat.mode === "speaking" ? chat.outputLevel : chat.inputLevel;
+  return (
+    <div className="w-full max-w-chat-column rounded-3xl border bg-card p-4 text-sm shadow-md">
+      {captions ? (
+        <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
+          {chat.pendingAssistantTranscript ??
+            chat.pendingUserTranscript ??
+            words.current.at(-1) ??
+            "Waiting for words…"}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2 md:gap-4">
+        <DuckAvatar character={character} size={48} />
+        <div className="min-w-0 flex-1">
+          <p role="status" className="font-medium">
+            {state}
+          </p>
+          <p className="truncate text-muted-foreground">
+            {name} · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          </p>
+        </div>
+        <div aria-hidden className="hidden items-center gap-[3px] md:flex">
+          {bars.map((height, i) => (
+            <span
+              key={i}
+              className="w-[3px] rounded-full bg-foreground"
+              style={{ height: muted || chat.mode === "thinking" ? 3 : Math.min(28, height * (1 + level)) }}
+            />
+          ))}
+        </div>
+        <Button
+          variant={muted ? "default" : "outline"}
+          size="icon-lg"
+          aria-label={muted ? "Unmute" : "Mute"}
+          onClick={() => {
+            if (muted) chat.startListening();
+            else chat.stopListening();
+            setMuted(!muted);
+          }}
+        >
+          {muted ? <MicOff /> : <Mic />}
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-lg"
+          aria-label="Captions"
+          aria-pressed={captions}
+          onClick={() => setCaptions(!captions)}
+        >
+          <MessageSquare />
+        </Button>
+        <Button variant="danger" size="icon-lg" aria-label="End call" onClick={end}>
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}

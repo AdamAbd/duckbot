@@ -7,7 +7,7 @@ import { Plugin, type EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
 import { cn } from "../../lib/cn";
-import { ArrowUp, Mic, Plus, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Mic, Plus, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile";
 import { ProgressRing } from "../chat/progress-ring";
@@ -92,6 +92,7 @@ export function Composer({
   mentionItems = [],
   skillItems = [],
   onEditLast,
+  onCall,
   onMic,
   dictation,
   addText,
@@ -484,26 +485,32 @@ export function Composer({
                     <Mic />
                   </Button>
                 ) : null}
-                <span className="relative inline-flex shrink-0">
-                  <Button
-                    size="icon-sm"
-                    aria-label={locked ? "Cancel send" : "Send"}
-                    disabled={!locked && !canSend}
-                    onClick={() =>
-                      locked
-                        ? onePress.press("cancel", () => onCancelSend?.())
-                        : onePress.press("send", () => live.current.submit())
-                    }
-                    // A key that stays down must not send and cancel again and again.
-                    onKeyDown={(e) => {
-                      if (e.repeat) e.preventDefault();
-                    }}
-                    className="rounded-control"
-                  >
-                    {locked ? <Square className="size-2! fill-current" /> : <ArrowUp />}
+                {onCall && empty && !expanded && !locked && !disabled ? (
+                  <Button size="icon-sm" aria-label="Start a Live Call" onClick={onCall} className="rounded-control">
+                    <AudioLines />
                   </Button>
-                  {locked ? <ProgressRing variant="button" value={sending.progress} label="Uploading files" /> : null}
-                </span>
+                ) : (
+                  <span className="relative inline-flex shrink-0">
+                    <Button
+                      size="icon-sm"
+                      aria-label={locked ? "Cancel send" : "Send"}
+                      disabled={!locked && !canSend}
+                      onClick={() =>
+                        locked
+                          ? onePress.press("cancel", () => onCancelSend?.())
+                          : onePress.press("send", () => live.current.submit())
+                      }
+                      // A key that stays down must not send and cancel again and again.
+                      onKeyDown={(e) => {
+                        if (e.repeat) e.preventDefault();
+                      }}
+                      className="rounded-control"
+                    >
+                      {locked ? <Square className="size-2! fill-current" /> : <ArrowUp />}
+                    </Button>
+                    {locked ? <ProgressRing variant="button" value={sending.progress} label="Uploading files" /> : null}
+                  </span>
+                )}
               </>
             )}
           </div>

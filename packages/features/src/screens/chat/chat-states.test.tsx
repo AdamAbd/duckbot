@@ -186,6 +186,22 @@ async function openChat(over: Partial<Server> = {}, connect = true, http?: Retur
     enter: () => act(async () => void fireEvent.keyDown(editor(), { key: "Enter" })),
   };
 }
+it("offers a Live Call only in an empty Composer and never restarts it when the Model returns", async () => {
+  const slots = { advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime" } } } };
+  const chat = await openChat({ slots });
+  const wave = () => screen.queryByRole("button", { name: "Start a Live Call" });
+  fireEvent.click(await screen.findByRole("button", { name: "Start a Live Call" }));
+  await screen.findByText("Not now");
+  chat.server.slots = {};
+  await chat.refresh();
+  await waitFor(() => expect(screen.queryByText("Not now")).toBeNull());
+  expect(wave()).toBeNull();
+  chat.server.slots = slots;
+  await chat.refresh();
+  await waitFor(() => expect(wave()).toBeTruthy());
+  chat.type("A draft");
+  await waitFor(() => expect(wave()).toBeNull());
+});
 it("reads messages while turns load and retries only the failed turns", async () => {
   const calls: string[] = [];
   let fail!: () => void;

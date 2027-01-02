@@ -34,6 +34,8 @@ import {
   isMcpServerOn,
   canonicalJson,
   channelObjectName,
+  MAX_CALL_CHARS,
+  liveCallMessages,
   DEFAULT_THREAD_ID,
   DelegationAction,
   groupObjectName,
@@ -233,6 +235,7 @@ import {
 } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import { speak, voiceForCall } from "../turn/speech";
+import { liveToken } from "../turn/live-token";
 import { transcribe } from "../turn/transcription";
 import { decideGroupBots, selectInBackground } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
@@ -5254,6 +5257,41 @@ export class BotAgent extends Agent<HarnessEnv> {
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref, base);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access, stop };
+  }
+
+  async liveToken() {
+    return rpc(() =>
+      this.track(
+        this.keepAliveWhile(() =>
+          this.voiceCall(async (signal, check) => {
+            const model = await this.advancedModel("realtime");
+            if (!model) throw codedError("conflict", "Select a Realtime Model first.");
+            check();
+            const result = await liveToken(model.endpoint, model.access, signal).catch(() => {
+              throw codedError("conflict", "The Realtime Model did not answer.");
+            });
+            check();
+            return result;
+          }),
+        ),
+      ),
+    );
+  }
+
+  /** Client text always has the User role. It cannot create an assistant message or start a Run. */
+  async saveCall(words: string) {
+    return rpc(async () => {
+      if (!words.trim() || words.length > MAX_CALL_CHARS) throw codedError("bad_request", "Invalid call text.");
+      const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
+      if (this.deletion) throw codedError("not_found", "Bot not found");
+      const text = redactLikelySecrets(redactSecrets(words, values));
+      let id = "";
+      for (const message of liveCallMessages(text)) {
+        id = this.appendMessage(DEFAULT_THREAD_ID, "user", [userText(message, undefined)], null).id;
+      }
+      this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: DEFAULT_THREAD_ID, messageId: id }));
+      return { id };
+    });
   }
 
   /**

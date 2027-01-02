@@ -13,6 +13,9 @@ import {
 import { ChatFilePreview, SentFiles, draftPreview, filePickerItem, type PreviewFile } from "./file-tiles";
 import { useChatFiles } from "./use-chat-files";
 import {
+  resolveAdvancedModel,
+  fixedVoices,
+  voiceInUse,
   fileNameParts,
   interactiveBrain,
   keepFileNames,
@@ -107,7 +110,9 @@ import { useSeenMessages } from "../bots/contacts";
 import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
-import { isRecording, useDictation } from "./use-dictation";
+import type { LiveCallCloseReason } from "./live-call.types";
+import { LiveCall } from "./live-call";
+import { blockedMicrophone, isRecording, useDictation } from "./use-dictation";
 import { useReadAloud, useSpeechPlayer } from "./use-read-aloud";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
@@ -199,7 +204,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const draftStore = useComposerDraft(draftKey, nav.focused);
   const [quote, setQuote] = useQuoteDraft(draftKey);
   const dictation = useDictation(draftKey, [bot]);
-  const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation));
+  const [call, setCall] = useState<"joining" | "active" | LiveCallCloseReason | null>(null);
+  const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation) || call === "active" || call === "joining");
   const readAloud = useReadAloud(
     draftKey,
     bot,
@@ -347,6 +353,15 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
   const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
+  const live =
+    platform.kind !== "mobile" && slots.data && settings.data && !settings.data.paused
+      ? resolveAdvancedModel(slots.data, settings.data.brain, "realtime")
+      : null;
+  const voice = live && voiceInUse(fixedVoices(live.model) ?? [], live.voice)?.id;
+  // Removing the Model or pausing the Bot ends this attempt permanently.
+  if (!voice && call !== null) setCall(null);
+  const startCall = () => setCall("joining");
+  const closeCall = () => setCall(null);
   const chosen = settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain) : settings.data?.brain;
   const agent = chosen?.agent;
   /** The Desktop of the Coding Agent and the folder of the Bot there. Null: it runs on a cloud Computer or not at all. */
@@ -824,64 +839,92 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         />
       }
       composer={
-        <Composer
-          key={editing ? composerKey : `${composerKey}-${draftStore.revision}`}
-          placeholder={placeholder}
-          state={working ? "running" : "idle"}
-          sendDisabled={!chat.turnsReady}
-          sendWith={sendWith}
-          onSubmit={onSubmit}
-          onStop={chat.stop}
-          defaultValue={original ? original.text : draftStore.getCurrent() || undefined}
-          sending={uploads.sending ? { progress: uploads.progress } : undefined}
-          onCancelSend={uploads.cancel}
-          clearKey={editing ? undefined : uploads.clears}
-          onChange={
-            editing
-              ? undefined
-              : (value) => {
-                  uploads.touch();
-                  draftStore.onChange(value);
-                }
-          }
-          autoFocus={Boolean(editing)}
-          onPickerOpen={openPicker}
-          mentionItems={[...fileItems, ...appItems]}
-          skillItems={skillItems}
-          attachments={editing ? undefined : uploads.files}
-          showKeyboard={platform.showKeyboard}
-          quote={editing ? editing.quote : quote}
-          onRemoveQuote={() => (editing ? setEditing({ ...editing, quote: undefined }) : changeQuote(undefined))}
-          onAttach={addFiles}
-          attachOff={Boolean(editing)}
-          onOpenAttachment={(id) => {
-            const upload = uploads.uploads.find((u) => u.id === id);
-            if (upload) setPreview(draftPreview(upload));
-          }}
-          onAttachPress={editing ? undefined : uploads.pick}
-          onRetryAttachment={uploads.retry}
-          onRemoveAttachment={(id) =>
-            uploads.remove(
-              id,
-              [projectPrompt?.text ?? "", draftStore.getCurrent()]
-                .flatMap(splitFileNames)
-                .some((part) => typeof part !== "string" && part.id === id),
-            )
-          }
-          onEditLast={
-            idle && lastUser && !uploads.sending
-              ? () => {
-                  draftStore.flush();
-                  setEditing({ id: lastUser.id, text: lastUser.text, quote: lastUser.quote });
-                }
-              : undefined
-          }
-          docked={dockedNode}
-          {...dictation}
-          onMic={uploads.sending || editing ? undefined : dictation.onMic}
-          // The words are for the draft. They wait until the edit ends.
-          addText={editing ? undefined : dictation.addText}
-        />
+        <>
+          {voice && (call === "joining" || call === "active") ? (
+            <LiveCall
+              bot={bot}
+              name={botName}
+              character={character}
+              voice={voice}
+              onConnected={() => setCall("active")}
+              onClose={(reason) => setCall(reason ?? null)}
+            />
+          ) : null}
+          {call === "active" && voice ? null : (
+            <Composer
+              key={editing ? composerKey : `${composerKey}-${draftStore.revision}`}
+              placeholder={placeholder}
+              state={working ? "running" : "idle"}
+              sendDisabled={!chat.turnsReady}
+              sendWith={sendWith}
+              onSubmit={onSubmit}
+              onStop={chat.stop}
+              defaultValue={original ? original.text : draftStore.getCurrent() || undefined}
+              sending={uploads.sending ? { progress: uploads.progress } : undefined}
+              onCancelSend={uploads.cancel}
+              clearKey={editing ? undefined : uploads.clears}
+              onChange={
+                editing
+                  ? undefined
+                  : (value) => {
+                      uploads.touch();
+                      draftStore.onChange(value);
+                    }
+              }
+              autoFocus={Boolean(editing)}
+              onPickerOpen={openPicker}
+              mentionItems={[...fileItems, ...appItems]}
+              skillItems={skillItems}
+              attachments={editing ? undefined : uploads.files}
+              showKeyboard={platform.showKeyboard}
+              quote={editing ? editing.quote : quote}
+              onRemoveQuote={() => (editing ? setEditing({ ...editing, quote: undefined }) : changeQuote(undefined))}
+              onAttach={addFiles}
+              attachOff={Boolean(editing)}
+              onOpenAttachment={(id) => {
+                const upload = uploads.uploads.find((u) => u.id === id);
+                if (upload) setPreview(draftPreview(upload));
+              }}
+              onAttachPress={editing ? undefined : uploads.pick}
+              onRetryAttachment={uploads.retry}
+              onRemoveAttachment={(id) =>
+                uploads.remove(
+                  id,
+                  [projectPrompt?.text ?? "", draftStore.getCurrent()]
+                    .flatMap(splitFileNames)
+                    .some((part) => typeof part !== "string" && part.id === id),
+                )
+              }
+              onEditLast={
+                idle && lastUser && !uploads.sending
+                  ? () => {
+                      draftStore.flush();
+                      setEditing({ id: lastUser.id, text: lastUser.text, quote: lastUser.quote });
+                    }
+                  : undefined
+              }
+              docked={dockedNode}
+              {...dictation}
+              onCall={idle && voice && !editing && !dictation.dictation && !call ? startCall : undefined}
+              dictation={
+                dictation.dictation ??
+                (call === "blocked"
+                  ? blockedMicrophone(platform.openMicrophoneSettings, false, closeCall, startCall)
+                  : call === "failed" || call === "ended"
+                    ? {
+                        state: "line",
+                        icon: "alert",
+                        text: call === "ended" ? "The call ended." : "Can’t start the call.",
+                        onCancel: closeCall,
+                      }
+                    : undefined)
+              }
+              onMic={uploads.sending || editing ? undefined : dictation.onMic}
+              // The words are for the draft. They wait until the edit ends.
+              addText={editing ? undefined : dictation.addText}
+            />
+          )}
+        </>
       }
     >
       <Box ref={dropRef} className="relative flex min-h-0 flex-1 flex-col">

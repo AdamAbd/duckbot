@@ -26,7 +26,7 @@ export function fakeMicrophone() {
   const getUserMedia = vi.fn(async () => {
     const track = { stop: vi.fn() };
     tracks.push(track);
-    return { getTracks: () => [track] } as unknown as MediaStream;
+    return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
   });
   vi.stubGlobal("MediaRecorder", FakeRecorder);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });

@@ -146,6 +146,7 @@
         "@duckbot/domain": "workspace:*",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-client": "catalog:",
+        "@tanstack/ai-openai": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -358,6 +359,9 @@
         "react-native-svg",
       ],
     },
+  },
+  "patchedDependencies": {
+    "@tanstack/ai-openai@1.5.0": "patches/openai-realtime-transport-1.5.0.patch"
   },
   "trustedDependencies": [
     "esbuild",

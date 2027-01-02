@@ -90,6 +90,12 @@ const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "meta-llama/llama-3.3-70b-instruct": { label: "Llama 3.3 70B", note: "Meta" },
   "typesafe/jev-1.16": { label: "Jev 1.16" },
   "typesafe/jev-1.13": { label: "Jev 1.13" },
+  "gpt-realtime": { label: "GPT Realtime" },
+  "gpt-realtime-mini": { label: "GPT Realtime mini" },
+  "gpt-realtime-1.5": { label: "GPT Realtime 1.5" },
+  "gpt-realtime-2": { label: "GPT Realtime 2" },
+  "gpt-realtime-2.1": { label: "GPT Realtime 2.1" },
+  "gpt-realtime-2.1-mini": { label: "GPT Realtime 2.1 mini" },
   "gpt-4o-mini-tts": { label: "GPT-4o mini TTS" },
   eleven_v4: { label: "Eleven v4" },
   eleven_v4_turbo: { label: "Eleven v4 Turbo" },
@@ -133,7 +139,7 @@ export function modelStopText(ref: ModelRef, catalog: ModelCatalog, now = new Da
 export const visibleModels = (v: Pick<VendorEntry, "vendor" | "models">, catalog: ModelCatalog) =>
   v.models.flatMap((m) => {
     const type = modelType({ vendor: v.vendor, model: m.id }, catalog, m.type);
-    return isVisibleModelType(type) ? [{ ...m, type }] : [];
+    return isVisibleModelType(type, { vendor: v.vendor, model: m.id }) ? [{ ...m, type }] : [];
   });
 
 export function vendorLabel(vendor: ModelVendor): string {

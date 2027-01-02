@@ -567,7 +567,7 @@ describe("Models of one provider", () => {
   it("keeps Refresh in the header and Key above the model filters on a phone", async () => {
     width.phone = true;
     open("&provider=openai", { vendors });
-    const filter = await screen.findByRole("tab", { name: "All 7" });
+    const filter = await screen.findByRole("tab", { name: "All 8" });
     const key = screen.getByText("Key");
     const refresh = screen.getByRole("button", { name: "Refresh models" });
     expect(refresh.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -575,15 +575,16 @@ describe("Models of one provider", () => {
     expect(screen.getAllByRole("button", { name: "OpenAI key options" })).toHaveLength(1);
   });
 
-  it("are in groups by type, with `Chat` open and without `Realtime`", async () => {
+  it("are in groups by type, with `Chat` open and with supported `Realtime`", async () => {
     open("&provider=openai", { vendors });
-    await screen.findByRole("tab", { name: "All 7" });
-    expect(tabs()).toEqual(["All 7", "On 3", "Off 4"]);
+    await screen.findByRole("tab", { name: "All 8" });
+    expect(tabs()).toEqual(["All 8", "On 4", "Off 4"]);
     expect(groups()).toEqual([
       "Chat2 of 3 on open",
       "Image1 of 2 on closed",
       "Speech0 of 1 on closed",
       "Transcription0 of 1 on closed",
+      "Realtime1 of 1 on closed",
     ]);
     fireEvent.click(screen.getByRole("button", { name: /^Image/ }));
     expect(screen.getByRole("switch", { name: "gpt-image-2" })).toBeTruthy();
@@ -601,16 +602,16 @@ describe("Models of one provider", () => {
 
   it("the search opens each group with results, and the tabs count the results", async () => {
     const { href } = open("&provider=openai", { vendors });
-    await screen.findByRole("tab", { name: "All 7" });
+    await screen.findByRole("tab", { name: "All 8" });
     search("gpt");
-    await waitFor(() => expect(tabs()).toEqual(["All 5", "On 3", "Off 2"]));
-    expect(groups()).toEqual(["Chat3 models open", "Image2 models open"]);
+    await waitFor(() => expect(tabs()).toEqual(["All 6", "On 4", "Off 2"]));
+    expect(groups()).toEqual(["Chat3 models open", "Image2 models open", "Realtime1 model open"]);
     expect(href.current).toContain("q=gpt");
     search("no such model");
     expect(await screen.findByText("No models match “no such model”.")).toBeTruthy();
     expect(tabs()).toEqual(["All 0", "On 0", "Off 0"]);
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    await waitFor(() => expect(tabs()).toEqual(["All 7", "On 3", "Off 4"]));
+    await waitFor(() => expect(tabs()).toEqual(["All 8", "On 4", "Off 4"]));
   });
 
   it("the tab `Off` is in the address and shows only the Models that are off", async () => {
@@ -627,11 +628,11 @@ describe("Models of one provider", () => {
     );
   });
 
-  it("a typed Model that is not for chat starts off, and a Realtime Model is not offered", async () => {
+  it("a typed Model that is not for chat starts off, and an unsupported Realtime Model is not offered", async () => {
     const { updateVendor } = open("&provider=openai", { vendors });
-    await screen.findByRole("tab", { name: "All 7" });
-    search("gpt-realtime-2");
-    expect(await screen.findByText("No models match “gpt-realtime-2”.")).toBeTruthy();
+    await screen.findByRole("tab", { name: "All 8" });
+    search("gpt-realtime-unknown");
+    expect(await screen.findByText("No models match “gpt-realtime-unknown”.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     search("tts-1");
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
@@ -659,7 +660,7 @@ describe("Models of one provider", () => {
   it("the page of a phone has the search below it", async () => {
     width.phone = true;
     open("&provider=openai", { vendors });
-    await screen.findByRole("tab", { name: "All 7" });
+    await screen.findByRole("tab", { name: "All 8" });
     const field = screen.getByRole("searchbox", { name: "Search models" });
     expect(field.closest('[data-slot="action-bar"]')).toBeTruthy();
     search("whisper");
@@ -793,6 +794,20 @@ describe("Advanced (#209)", () => {
     await waitFor(() => expect(screen.queryByText("Decision model")).toBeNull());
     expect(href.current).toContain("show=advanced");
     expect((await advanced()).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("selects a Realtime Model and voice for Live Calls", async () => {
+    const model = { vendor: "openai", model: "gpt-realtime-2.1" };
+    const { setModelSlots } = open("&show=advanced", {
+      vendors: [{ ...OPENAI, models: [...OPENAI.models, { id: model.model, enabled: true }] }],
+    });
+    fireEvent.click(await card(/^Realtime model/));
+    const dialog = within(await picker("Realtime model"));
+    fireEvent.click(dialog.getByRole("radio", { name: /realtime/i }));
+    fireEvent.click(await dialog.findByRole("radio", { name: /Marin/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { realtime: { model, voice: "marin" } } }),
+    );
   });
 
   it("selects a Transcription Model of OpenAI, and tells who gets the voice (#213)", async () => {

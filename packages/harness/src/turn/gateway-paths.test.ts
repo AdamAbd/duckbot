@@ -55,6 +55,7 @@ const TABLE: Partial<Record<`${ModelVendor} ${ModelCall}`, Row[]>> = {
       gateway: `${GATEWAY}/openai/audio/speech`,
     },
   ],
+  "openai realtime": [{ model: "gpt-realtime-2.1", direct: "https://api.openai.com/v1/realtime/client_secrets" }],
   "openai transcription": [
     {
       model: "whisper-1",
@@ -188,6 +189,7 @@ it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (r
           speech: { text: "Hi", speaker: "luna", encoding: "mp3" },
           transcription: { audio: "AAAAAA==" },
           decision: undefined,
+          realtime: undefined,
         }[call],
       );
     }
