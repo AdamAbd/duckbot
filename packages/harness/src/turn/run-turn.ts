@@ -101,7 +101,6 @@ export interface TurnDeps {
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
-  /** Persisted history, oldest first, including the new user message. */
   history: ReadonlyArray<HistoryMessage & { id?: string; seq?: number }>;
   /** Called before each Model call with the persisted messages kept after compaction. */
   onVisibleMessages?: (visible: { minSeq?: number; ids: ReadonlySet<string> }) => void;
@@ -528,7 +527,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);
-      const originalRefs = new Map(messages.map((m, i) => [m, i]));
+      const originals = [...messages];
+      const originalRefs = new Map(originals.map((m, i) => [m, i]));
       // Add this after file expansion. The maker cannot supply file references or a User request.
       if (deps.sharedBotContext) messages.unshift({ role: "user", content: deps.sharedBotContext });
       const visibleObserver: ChatMiddleware[] = deps.onVisibleMessages
@@ -542,15 +542,12 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
                   const idx = originalRefs.get(m);
                   if (idx !== undefined && (firstKept === undefined || idx < firstKept)) firstKept = idx;
                 }
-                if (firstKept === undefined) {
-                  deps.onVisibleMessages!({ ids: new Set() });
-                  return;
-                }
+                if (firstKept === undefined) return;
                 let startIdx = 0;
                 if (firstKept > 0) {
                   let evictedUsers = 0;
                   for (let i = 0; i < firstKept; i += 1) {
-                    const msg = messages[i];
+                    const msg = originals[i];
                     if (
                       msg?.role === "user" &&
                       !(

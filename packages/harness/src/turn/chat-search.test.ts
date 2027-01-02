@@ -208,6 +208,38 @@ describe("ChatSearchStore", () => {
     expect(found.results.map((r) => r.messageId)).toEqual(["old_115"]);
   });
 
+  it("indexes all new messages before a search, and needs an alarm only for a full batch", () => {
+    const storage = makeDb();
+    const store = new ChatSearchStore(storage);
+    store.ensureEmptyMarkedDone();
+    for (let i = 1; i <= 49; i += 1)
+      insertMessage(storage, { id: `n_${i}`, seq: i, parts: [{ type: "text", content: `Pesan ${i}` }] });
+    expect(store.needsWork()).toBe(false);
+    for (let i = 50; i <= 120; i += 1)
+      insertMessage(storage, {
+        id: `n_${i}`,
+        seq: i,
+        parts: [{ type: "text", content: i === 120 ? "nanas kuning" : `Pesan ${i}` }],
+      });
+    expect(store.needsWork()).toBe(true);
+    const found = store.search("main", "nanas kuning");
+    expect(found.indexIncomplete).toBe(false);
+    expect(found.results.map((r) => r.messageId)).toEqual(["n_120"]);
+  });
+
+  it("does not name the User as the author of an email", () => {
+    const storage = makeDb();
+    const store = new ChatSearchStore(storage);
+    const email = { from: "sender@example.com", subject: "Invoice" };
+    insertMessage(storage, {
+      id: "mail",
+      seq: 1,
+      parts: [{ type: "text", content: "Please pay invoice 77", email } as unknown as MessagePart],
+    });
+    expect(store.search("main", "invoice 77").results[0]?.author).toBe("Email sender");
+    expect(store.readAround("main", "mail").messages[0]?.author).toBe("Email sender");
+  });
+
   it("isolates threads, excludes waiting steer messages until sent, and excludes messages already in the request", () => {
     const storage = makeDb();
     const store = new ChatSearchStore(storage);

@@ -270,6 +270,33 @@ describe("BotAgent chat search (#504)", () => {
     );
   });
 
+  it("continues the backfill from its own alarm until all old messages are in the index", async () => {
+    const t = setupBot({ preMigration: true });
+    for (let i = 1; i <= 120; i += 1)
+      t.storage.sql.exec(
+        "INSERT INTO messages (id, thread_id, role, parts, seq, created_at, delivery) VALUES (?, 'main', 'user', ?, ?, ?, 'sent')",
+        `old_${i}`,
+        JSON.stringify([{ type: "text", content: `Pesan lama ${i}` }]),
+        i,
+        i,
+      );
+    t.start();
+    const alarms = () =>
+      (t.bot as unknown as { scheduled: Array<{ callback: string }> }).scheduled.filter(
+        (s) => s.callback === "indexChatMessages",
+      ).length;
+    await vi.waitFor(() => expect(alarms()).toBe(1));
+    // The SDK removes the row of an alarm only after its callback ends, so the row is still in the list here.
+    const all = () => (t.bot as unknown as { scheduled: unknown[] }).scheduled;
+    for (let run = 0; run < 3; run += 1) {
+      await t.bot.indexChatMessages({}, { id: `sch_${all().length}` });
+      if (run < 2) expect(alarms()).toBe(2);
+      // Remove the finished alarm, as the SDK does.
+      all().splice(0, all().length - (run < 2 ? 1 : 0));
+    }
+    expect(t.storage.sql.exec("SELECT COUNT(*) AS n FROM messages_fts").toArray()).toEqual([{ n: 120 }]);
+  });
+
   it("returns a clear note when nothing matches so the Bot does not invent a message", async () => {
     const t = setupBot();
     await t.bot.configure({ name: "Chief" });

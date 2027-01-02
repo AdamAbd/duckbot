@@ -526,22 +526,23 @@ export class BotAgent extends Agent<HarnessEnv> {
     return (text) => redactLikelySecrets(redactSecrets(ledger ? ledger.redact(text) : text, this.vaultValues));
   }
 
-  private async scheduleChatIndex(): Promise<void> {
+  /** `runningId` is the alarm that runs now. The Agents SDK keeps its row until the callback ends. */
+  private async scheduleChatIndex(runningId?: string): Promise<void> {
     if (this.deletion || this.accountStopped) return;
     if (typeof this.listSchedules !== "function" || typeof this.schedule !== "function") return;
     const alarms = await this.listSchedules().catch(() => []);
-    if (alarms.some((a) => a.callback === "indexChatMessages")) return;
+    if (alarms.some((a) => a.callback === "indexChatMessages" && a.id !== runningId)) return;
     await this.schedule(1, "indexChatMessages", {}).catch(() => undefined);
   }
 
   /** Scheduled background batch backfill for `messages_fts` (#504). */
-  async indexChatMessages(): Promise<void> {
+  async indexChatMessages(_payload?: unknown, alarm?: { id: string }): Promise<void> {
     if (this.deletion || this.accountStopped) return;
     await this.track(
       this.keepAliveWhile(async () => {
         await this.refreshVaultRedaction();
         const { done, hasMoreDirty } = this.chatSearch().indexNextBatch({ redact: this.chatRedact() });
-        if (!done || hasMoreDirty) await this.scheduleChatIndex();
+        if (!done || hasMoreDirty) await this.scheduleChatIndex(alarm?.id);
       }),
     );
   }
