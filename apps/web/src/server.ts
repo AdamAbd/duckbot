@@ -1,3 +1,5 @@
+import { backupRequest, nightly, waitForCopy } from "./server/backup/service";
+import { getSession } from "./server/auth";
 import { failEvent, logEvent } from "@duckbot/harness";
 import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
 import { canOpenAdmin } from "./server/admin";
@@ -26,12 +28,22 @@ async function workerEvent<T>(event: string, handle: () => T | Promise<T>): Prom
 }
 
 export default {
-  async scheduled() {
+  async scheduled(controller?: ScheduledController) {
+    if (env.BACKUPS)
+      await workerEvent("backup.nightly", () => nightly(env, new Date(controller?.scheduledTime ?? Date.now())));
     if (env.OWNER_SETUP) return;
     await workerEvent("worker.scheduled", wakeDueAccounts);
   },
   fetch(request: Request): Response | Promise<Response> {
-    return workerEvent("worker.fetch", () => {
+    return workerEvent("worker.fetch", async () => {
+      const path = new URL(request.url).pathname;
+      if (env.BACKUPS && (path === "/api/backups" || path.startsWith("/api/backups/"))) {
+        return withSecurityHeaders(
+          request,
+          await backupRequest(env, request, async () => (await getSession(request.headers, false))?.userId ?? null),
+        );
+      }
+      if (env.BACKUPS && (path.startsWith("/api/") || path === "/mcp")) await waitForCopy(env);
       if (env.OWNER_SETUP) return pendingSetup(request);
       const pathname = new URL(request.url).pathname;
       const match = CHAT_SOCKET_PATTERN.exec(pathname);
@@ -57,6 +69,9 @@ export default {
   // M8 Email Surface: one Email Routing catch-all rule sends every Bot address here.
   email(message: ForwardableEmailMessage): Promise<void> {
     if (env.OWNER_SETUP) return Promise.resolve(message.setReject("Owner setup required"));
-    return workerEvent("worker.email", () => handleInboundEmail(message));
+    return workerEvent("worker.email", async () => {
+      if (env.BACKUPS) await waitForCopy(env);
+      return handleInboundEmail(message);
+    });
   },
 };

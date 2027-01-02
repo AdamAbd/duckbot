@@ -228,7 +228,8 @@ async function checkAccount({
     if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
     const present = { ...record?.resourceIds, ...pending };
     for (const resource of resources) {
-      const needed = resource.key === "namespaces" ? classes : [resource.key];
+      const needed =
+        resource.key === "namespaces" ? classes : resource.key === "bucket" ? ["bucket", "backups"] : [resource.key];
       const additions = needed.filter((key) => !present[key]).length;
       if (inventory[resource.key].length + additions > resource.paid) full.push(resource.permission);
     }
@@ -244,6 +245,7 @@ async function checkAccount({
   Worker ${worker} with one KV namespace (${names.kv})
   D1 database ${names.database}
   R2 file bucket ${names.bucket}
+  R2 backup bucket ${names.backups}
   Vectorize index ${names.index}
   Each new store gets a random suffix for recovery.
   Durable Object classes: ${classes.join(", ")}

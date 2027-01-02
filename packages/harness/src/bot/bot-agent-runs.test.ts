@@ -388,6 +388,7 @@ function setup() {
   const turn = (runId: string) => db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
+    env,
     advancedChecks,
     hub,
     apps,
@@ -1936,6 +1937,27 @@ describe("A message that the Surface sends again (#53)", () => {
     expect(socket.readyState).toBe(2);
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5000);
     expect(await bot.listRoutines()).toEqual(routines);
+  });
+
+  it("keeps a message across a backup and a reconnect during a working Turn", async () => {
+    const t = setup();
+    t.env.BACKUPS = {} as R2Bucket;
+    Object.assign(t.storage, { getAlarm: async () => null, setAlarm: async () => {} });
+    const bot = t.boot();
+    await bot.onMessage(connect("c1").connection, frame("run_1", "/slowstep"));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("working"));
+    await bot.pauseBackup({ id: "one", until: Date.now() + 90000 });
+    const sends = ["c1", "c2"].map((id) => bot.onMessage(connect(id).connection, frame("run_2", "Another message")));
+    await vi.waitFor(() => expect(t.storage.kv.get("duckbot:waiting:run_2")).toBeDefined());
+    expect(userMessages(t)).toHaveLength(1);
+    const page = await bot.readBackup("one");
+    expect(JSON.stringify(page)).toContain("working");
+    expect(JSON.stringify(page)).not.toContain("Another message");
+    await bot.resumeBackup("one");
+    await Promise.all(sends);
+    expect(userMessages(t).map((m) => m.id)).toEqual(["usr_run_1", "usr_run_2"]);
+    expect(t.storage.kv.get("duckbot:waiting:run_2")).toBeUndefined();
+    await bot.stopRun("run_1");
   });
 
   it("adds it one time to a working Turn", async () => {

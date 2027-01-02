@@ -129,6 +129,7 @@ export interface TurnDeps {
   /** Steer: User messages sent during the turn, taken (and marked read) before each Model call. */
   takeSteer?: () => Array<{ id: string; text: string }>;
   /** Worked Trace step created or changed. */
+  beforeChunk?: () => Promise<void>;
   onStep?: (step: WorkStep) => void;
   /** Called with the redacted parts whenever they change in a way Surfaces should see (secret cards). */
   onSecretRequest?: (requestId: string) => void;
@@ -564,6 +565,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       }) as AsyncIterable<StreamChunk>;
 
       for await (const chunk of stream) {
+        if (deps.beforeChunk) await deps.beforeChunk();
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";

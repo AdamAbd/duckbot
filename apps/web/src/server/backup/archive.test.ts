@@ -1,0 +1,42 @@
+import { expect, it } from "vite-plus/test";
+import { FakeR2 } from "../../../../../packages/harness/src/testing/fake-r2";
+import { createArchive, checked, verify, type Part } from "./archive";
+
+const identity = { installationId: "duckbot-0123456789ab", release: "1.2.3", migration: "0029", day: "2027-01-02" };
+async function* source(): AsyncGenerator<Part> {
+  for (let i = 0; i < 5; i++) yield { store: "BotAgent", name: "messages", rows: [{ id: i }] };
+  yield { store: "R2", name: "reports/a", offset: 0, size: 2, data: new Uint8Array([1, 2]) };
+}
+it("reads the written copy and counts each record", async () => {
+  const bucket = new FakeR2();
+  const copy = await createArchive(bucket as never, identity, source());
+  expect(copy.counts).toEqual({ "BotAgent/messages": 5, R2: 1 });
+  const restored: Part[] = [];
+  await verify(bucket as never, copy, (p) => {
+    restored.push(p);
+  });
+  const expected: Part[] = [];
+  for await (const part of source()) expected.push(part);
+  expect(restored).toEqual(expected);
+});
+it.each(["changed", "missing", "extra"])("rejects a %s part before publication", async (fault) => {
+  const bucket = new FakeR2();
+  let changed = false;
+  bucket.before = (op) => {
+    if (changed || !op.startsWith("get ")) return;
+    changed = true;
+    const [key, value] = [...bucket.objects][0]!;
+    if (fault === "missing") bucket.objects.delete(key);
+    if (fault === "extra") bucket.objects.set(key + "x", value);
+    if (fault === "changed") value.bytes[10] = 32;
+  };
+  await expect(createArchive(bucket as never, identity, source())).rejects.toThrow();
+  expect(await checked(bucket as never, identity.installationId)).toEqual([]);
+});
+it("retains seven checked copies only within this installation", async () => {
+  const bucket = new FakeR2();
+  const other = await createArchive(bucket as never, { ...identity, installationId: "duckbot-000000000000" }, source());
+  for (let i = 0; i < 9; i++) await createArchive(bucket as never, identity, source());
+  expect(await checked(bucket as never, identity.installationId)).toHaveLength(7);
+  await verify(bucket as never, other);
+});
