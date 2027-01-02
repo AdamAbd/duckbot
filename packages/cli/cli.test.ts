@@ -53,12 +53,6 @@ it("distinguishes unsupported systems from a missing Bridge package", () => {
   expect(run(["unpair"], installer, bridge, "linux-x64")).toEqual({ error: "The Bridge binary is not installed." });
 });
 
-it("refuses deploy without a pinned public key", () => {
-  const result = cli("deploy");
-  expect(result.status).toBe(1);
-  expect(result.stderr).toBe("No release public key is pinned. Installation stopped.\n");
-});
-
 it("shows deploy in the installer group and hides unexpected arguments", () => {
   expect(cli("--help").stdout).toContain("Installer commands:\n  deploy");
   const result = cli("deploy", "secret-value");

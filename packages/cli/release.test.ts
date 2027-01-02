@@ -22,6 +22,28 @@ it("checks a reproducible release before it reports success", () => {
   });
 });
 
+it("refuses a signed release when the CLI has no public key", () => {
+  const { archive, pin } = buildRelease("1.4.0", files, privateKey);
+  const dir = mkdtempSync(join(tmpdir(), "duckbot-"));
+  try {
+    copyCli(dir, null, pin);
+    writeFileSync(join(dir, "dist/server.bin"), archive);
+    const { run } = createRequire(import.meta.url)(join(dir, "duckbot.cjs"));
+    expect(run(["deploy"])).toEqual({ error: "No release public key is pinned. Installation stopped." });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function copyCli(dir: string, key: string | null, pin: { version: string; digest: string }) {
+  for (const name of ["package.json", "duckbot.cjs", "release.cjs"]) {
+    copyFileSync(join(import.meta.dirname, name), join(dir, name));
+  }
+  writeFileSync(join(dir, "release-key.cjs"), "module.exports = " + JSON.stringify(key));
+  mkdirSync(join(dir, "dist"));
+  writeFileSync(join(dir, "dist/pin.json"), JSON.stringify(pin));
+}
+
 it("refuses changed, extra, missing, unsigned and oversized data without a request", () => {
   const { archive, pin } = buildRelease("1.4.0", files, privateKey);
   const changed = Buffer.from(archive);
@@ -29,13 +51,7 @@ it("refuses changed, extra, missing, unsigned and oversized data without a reque
   const dir = mkdtempSync(join(tmpdir(), "duckbot-"));
   const request = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
   try {
-    for (const name of ["package.json", "duckbot.cjs", "release.cjs"]) {
-      copyFileSync(join(import.meta.dirname, name), join(dir, name));
-    }
-    const pem = publicKey.export({ type: "spki", format: "pem" });
-    writeFileSync(join(dir, "release-key.cjs"), "module.exports = " + JSON.stringify(pem));
-    mkdirSync(join(dir, "dist"));
-    writeFileSync(join(dir, "dist/pin.json"), JSON.stringify(pin));
+    copyCli(dir, publicKey.export({ type: "spki", format: "pem" }).toString(), pin);
     const { run } = createRequire(import.meta.url)(join(dir, "duckbot.cjs"));
     const path = join(dir, "dist/server.bin");
     writeFileSync(path, archive);
