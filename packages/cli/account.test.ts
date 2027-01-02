@@ -185,7 +185,7 @@ it("uses only the chosen account and strips terminal commands and reflected cred
   expect(output).not.toContain("\x1b");
   expect(output).not.toContain("\u202e");
   expect(api.paths.slice(2).every((path) => path.startsWith("/accounts/" + second.id + "/"))).toBe(true);
-  expect(output).toContain("Installation is not available yet.");
+  expect(output).toContain("Check the signed release.");
   expect(output).toContain("Nothing was changed.");
 });
 

@@ -361,3 +361,8 @@ export async function findSession(
     finalDate: user.deletionStartedAt ? new Date(user.deletionAt ?? user.deletionStartedAt) : null,
   };
 }
+
+/** Use the same origin check as the Better Auth sign-in middleware. */
+export async function trustedCallback(url: string) {
+  return (await getAuth().$context).isTrustedOrigin(url, { allowRelativePaths: false });
+}

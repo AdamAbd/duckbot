@@ -1,3 +1,4 @@
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
@@ -26,6 +27,8 @@ function validate(record, id) {
       releaseDigest,
       migrationVersion,
       completedSteps,
+      ...(record.intents ? { intents: record.intents } : {}),
+      ...(record.writer ? { writer: record.writer } : {}),
     }),
   );
   requireValid(formatVersion === 1 && installationId === id && typeof accountId === "string" && hex.test(accountId));
@@ -33,8 +36,16 @@ function validate(record, id) {
   requireValid(Number.isSafeInteger(migrationVersion) && migrationVersion >= 0);
   requireValid(Array.isArray(completedSteps) && new Set(completedSteps).size === completedSteps.length);
   requireValid(resourceIds && typeof resourceIds === "object" && !Array.isArray(resourceIds));
+  if (record.writer) requireValid(Number.isSafeInteger(record.writer) && record.writer > 0);
+  if (record.intents) {
+    requireValid(typeof record.intents === "object" && !Array.isArray(record.intents));
+    for (const [key, value] of Object.entries(record.intents))
+      requireValid(
+        ["database", "kv", "bucket", "index", "worker"].includes(key) && typeof value === "string" && hex.test(value),
+      );
+  }
   for (const step of completedSteps) {
-    if (step === "migrations") continue;
+    if (["migrations", "address", "installed"].includes(step)) continue;
     requireValid(keys.includes(step));
     const value = resourceIds[step];
     const pattern = step === "database" ? uuid : step === "bucket" || step === "index" ? timestamp : hex;
@@ -112,7 +123,7 @@ function installations(home = homedir()) {
   function complete(record, step, value) {
     const next = { ...record, completedSteps: [...record.completedSteps, step] };
     if (step === "migrations") next.migrationVersion = value;
-    else next.resourceIds = { ...record.resourceIds, [step]: value };
+    else if (keys.includes(step)) next.resourceIds = { ...record.resourceIds, [step]: value };
     return save(next, record);
   }
   function list() {
@@ -125,7 +136,27 @@ function installations(home = homedir()) {
         return load(name.slice(0, -5));
       });
   }
-  return { load, create, complete, list };
+  function begin(record, key) {
+    if (record.intents?.[key]) return record;
+    return save({ ...record, intents: { ...record.intents, [key]: randomBytes(16).toString("hex") } }, record);
+  }
+  function claim(record) {
+    if (record.writer) {
+      try {
+        process.kill(record.writer, 0);
+        throw new Error("Installation in progress");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
+    return save({ ...record, writer: process.pid }, record);
+  }
+  function release(record) {
+    const next = { ...record };
+    delete next.writer;
+    return save(next, record);
+  }
+  return { load, create, complete, list, begin, claim, release };
 }
 function checkAccountId(record, target) {
   if (record && record.accountId !== target.id)
@@ -143,14 +174,23 @@ function checkAccountId(record, target) {
 
 // Bucket and index lists expose creation times instead of immutable IDs.
 // A name alone never proves that the same resource still exists.
-function checkResources(record, name, inventory) {
+function resourceNames(record, name = record.installationId) {
+  const worker = name + "-web";
+  const names = { worker, database: name, kv: worker + "-kv", bucket: worker + "-r2", index: name + "-memory" };
+  for (const key of ["database", "kv", "bucket", "index"]) {
+    if (record?.intents?.[key]) names[key] += "-" + record.intents[key];
+  }
+  return names;
+}
+function checkResources(record, name, inventory, pending = {}, intentional = false) {
+  const names = resourceNames(record, name);
   const worker = name + "-web";
   const targets = [
     ["worker", worker, "id", "tag"],
-    ["database", name, "name", "uuid"],
-    ["kv", worker + "-kv", "title", "id"],
-    ["bucket", worker + "-r2", "name", "creation_date"],
-    ["index", name + "-memory", "name", "created_on"],
+    ["database", names.database, "name", "uuid"],
+    ["kv", names.kv, "title", "id"],
+    ["bucket", names.bucket, "name", "creation_date"],
+    ["index", names.index, "name", "created_on"],
     ...classes.map((key) => [key, worker, "script", "id"]),
   ];
   for (const [key, expected, field, identity] of targets) {
@@ -163,12 +203,26 @@ function checkResources(record, name, inventory) {
       const actual = row[field];
       if (typeof actual !== "string" || !actual || (namespace && typeof row.class !== "string"))
         return "The resource check is incomplete. Check the Cloudflare resource list.";
-      if (!record && /^duckbot(?:-|$)/i.test(actual)) {
+      if (!record && !intentional && /^duckbot(?:-|$)/i.test(actual)) {
         const label = actual.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").slice(0, 100);
         return "Found " + label + " without a record. Restore the installation record from backup.";
       }
       if (actual !== expected || (namespace && row.class !== key)) continue;
-      if (found || !saved || saved !== row[identity]) return mismatch;
+      if (found) return mismatch;
+      if (saved) {
+        if (saved !== row[identity]) return mismatch;
+      } else {
+        // A namespace belongs to the tagged script. No standalone namespace is adopted.
+        const intent = record?.intents?.[namespace ? "worker" : key];
+        if (
+          !intent ||
+          !row[identity] ||
+          (key === "worker" && (!Array.isArray(row.tags) || !row.tags.includes("install-" + intent))) ||
+          (namespace && !pending.worker && !record.resourceIds.worker)
+        )
+          return mismatch;
+        pending[key] = row[identity];
+      }
       found = true;
     }
     if (saved && !found) return mismatch;
@@ -176,4 +230,4 @@ function checkResources(record, name, inventory) {
   return null;
 }
 
-module.exports = { installations, classes, checkAccountId, checkResources };
+module.exports = { resourceNames, installations, classes, checkAccountId, checkResources };

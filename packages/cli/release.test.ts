@@ -17,6 +17,9 @@ it("checks a reproducible release before it reports success", () => {
   const release = buildRelease("1.4.0", files, privateKey);
   expect(buildRelease("1.4.0", [...files].reverse(), privateKey)).toEqual(release);
   expect(checkRelease(release.archive, release.pin, publicKey)).toEqual({
+    files: new Map(files),
+    digest: release.pin.digest,
+    version: "1.4.0",
     output: "\n  Duck Bot 1.4.0 · signature is good",
   });
 });

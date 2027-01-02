@@ -1,10 +1,11 @@
 const { checkAccount } = require("./account.cjs");
 
 // Raw mode disables echo and signal handling. Discard pasted text after Enter.
-function ask(input, write, prompt, hidden) {
+function ask(input, write, prompt, hidden, signal) {
   return new Promise((resolve) => {
     let line = "";
     function finish(answer = null) {
+      signal.removeEventListener("abort", cancel);
       input.pause();
       input.off("data", read);
       input.off("end", cancel);
@@ -30,6 +31,8 @@ function ask(input, write, prompt, hidden) {
         }
       }
     }
+    if (signal.aborted) return resolve(null);
+    signal.addEventListener("abort", cancel, { once: true });
     input.setRawMode(true);
     input.on("data", read);
     input.once("end", cancel);
@@ -39,7 +42,7 @@ function ask(input, write, prompt, hidden) {
   });
 }
 
-async function startCheck(signature, terminal) {
+async function startCheck(signature, terminal, release, mode) {
   const { input, output, ci, request } = terminal ?? {
     input: process.stdin,
     output: process.stdout,
@@ -51,16 +54,23 @@ async function startCheck(signature, terminal) {
   if (!input.isTTY || !output.isTTY || ci) {
     return { error: "Use an interactive terminal. Nothing was changed." };
   }
+  const cancellation = new AbortController();
+  const cancel = () => cancellation.abort();
+  process.on("SIGINT", cancel);
   try {
     return await checkAccount({
-      ask: (prompt, hidden = false) => ask(input, write, prompt, hidden),
+      cancelled: cancellation.signal,
+      ask: (prompt, hidden = false, signal = cancellation.signal) => ask(input, write, prompt, hidden, signal),
       write,
       request,
       home: terminal?.home,
+      release,
+      mode,
     });
   } catch {
     return { error: "Cannot read terminal input. Nothing was changed." };
   } finally {
+    process.off("SIGINT", cancel);
     input.pause();
     if (input.isRaw) input.setRawMode(false);
   }
