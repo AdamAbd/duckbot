@@ -64,6 +64,7 @@ import {
   KeyRound,
   ListChecks,
   MessageSquare,
+  AudioLines,
   Mic,
   RefreshCw,
   TriangleAlert,
@@ -91,7 +92,7 @@ const GROUPS: Record<VisibleModelType, { label: string; icon: LucideIcon }> = {
   chat: { label: "Chat", icon: MessageSquare },
   image: { label: "Image", icon: Image },
   speech: { label: "Speech", icon: Volume2 },
-  realtime: { label: "Realtime", icon: Mic },
+  realtime: { label: "Realtime", icon: AudioLines },
   transcription: { label: "Transcription", icon: Mic },
   decision: { label: "Decision", icon: ListChecks },
 };

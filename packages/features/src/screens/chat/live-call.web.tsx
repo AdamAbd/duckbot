@@ -90,6 +90,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
     return (
       <ActionDialog
         open
+        wide
         title={"Talk with " + name}
         onOpenChange={(open) => {
           if (!open) end();
@@ -102,15 +103,15 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
           cancelWhileLoading: true,
           onAction: () => setJoining(true),
         }}
-        secondaryAction={{ label: joining ? "Cancel" : "Not now", onAction: end }}
+        secondaryAction={{ label: "Not now", onAction: end }}
       >
         <div className="divide-y rounded-surface border px-3 text-sm">
           <div className="flex items-center gap-3 py-3">
-            <MessageSquare className="size-4" />
-            Duck Bot saves the words in this chat when you end the call.
+            <MessageSquare className="size-4 shrink-0" />
+            End the call to save the words in this chat.
           </div>
           <div className="flex items-center gap-3 py-3">
-            <MicOff className="size-4" />
+            <MicOff className="size-4 shrink-0" />
             Duck Bot does not save the sound.
           </div>
         </div>
@@ -146,13 +147,13 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
             <span
               key={i}
               className="w-[3px] rounded-full bg-foreground"
-              style={{ height: muted ? 3 : Math.min(28, height * (0.65 + level)) }}
+              style={{ height: muted || chat.mode === "thinking" ? 3 : Math.min(28, height * (1 + level)) }}
             />
           ))}
         </div>
         <Button
-          variant="outline"
-          size="icon"
+          variant={muted ? "default" : "outline"}
+          size="icon-lg"
           aria-label={muted ? "Unmute" : "Mute"}
           onClick={() => {
             if (muted) chat.startListening();
@@ -164,14 +165,14 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
         </Button>
         <Button
           variant="outline"
-          size="icon"
+          size="icon-lg"
           aria-label="Captions"
           aria-pressed={captions}
           onClick={() => setCaptions(!captions)}
         >
           <MessageSquare />
         </Button>
-        <Button variant="danger" size="icon" aria-label="End call" onClick={end}>
+        <Button variant="danger" size="icon-lg" aria-label="End call" onClick={end}>
           <X />
         </Button>
       </div>

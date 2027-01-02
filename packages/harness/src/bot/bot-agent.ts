@@ -34,6 +34,7 @@ import {
   isMcpServerOn,
   canonicalJson,
   channelObjectName,
+  MAX_USER_MESSAGE_CHARS,
   DEFAULT_THREAD_ID,
   DelegationAction,
   groupObjectName,
@@ -5279,7 +5280,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Client text always has the User role. It cannot create an assistant message or start a Run. */
   async saveCall(words: string) {
     return rpc(async () => {
-      if (!words.trim() || words.length > 32000) throw codedError("bad_request", "Invalid call text.");
+      if (!words.trim() || words.length > MAX_USER_MESSAGE_CHARS) throw codedError("bad_request", "Invalid call text.");
       const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
       if (this.deletion) throw codedError("not_found", "Bot not found");
       const text = redactLikelySecrets(redactSecrets(words, values));
