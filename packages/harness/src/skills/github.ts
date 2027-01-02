@@ -254,7 +254,8 @@ async function repositoryTree(input: SkillReviewInput, options: SkillSourceOptio
     else if (!page.ok) throw error;
     ({ sha, entries } = await archiveIndex(
       await f(`https://codeload.github.com/${owner}/${repo}/zip/${ref}`, {
-        redirect: "error",
+        // The Worker refuses "error" at this compatibility date. archiveIndex refuses each redirect status.
+        redirect: "manual",
         signal: AbortSignal.timeout(20000),
       }),
     ));
