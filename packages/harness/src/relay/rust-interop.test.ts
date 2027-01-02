@@ -275,6 +275,10 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
       await answer(socket, t, "projects.list", '{"folders":[],"updatedAt":0}');
       const count = socket.frames.length;
       if (protocol === 1) {
+        expect(await t.relay.command(desktopId, "agents.update", { agent: "codex" })).toMatchObject({
+          ok: false,
+          error: { code: "unknown_command" },
+        });
         expect(await t.relay.command(desktopId, "folders.request", {})).toMatchObject({
           ok: false,
           error: { code: "unknown_command" },
@@ -291,7 +295,6 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
         "trust.revoke",
         "desktop.wake",
         "agents.install",
-        "agents.update",
         "agents.signIn",
       ] as const) {
         expect(await t.relay.command(desktopId, name, {})).toMatchObject({
@@ -434,6 +437,137 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     const other = t.relay.cancelRun("run_b", "user");
     await answer(socket, t, "session.cancel", '{"stopped":["run_b"]}');
     expect(await other).toMatchObject({ ok: true });
+  });
+
+  it("keeps the last confirmed version after timeout and needs a fresh revision to retry", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t, { protocol: 2 });
+    const installed = JSON.stringify({
+      agents: [
+        {
+          agent: "codex",
+          installed: true,
+          login: "signed_in",
+          authMethods: [],
+          version: "1.0.0",
+          latestVersion: "1.1.0",
+        },
+      ],
+    });
+    await answer(socket, t, "agents.detect", installed);
+    expect(setup().relay.updateAgent(desktopId, "codex", 0)).toBe(false);
+    vi.useFakeTimers();
+    try {
+      expect(t.relay.updateAgent(desktopId, "codex", 0)).toBe(true);
+      // The socket stays online while the updater fails to answer.
+      await vi.advanceTimersByTimeAsync(75000);
+      await t.relay.onMessage(socket, '{"v":1,"kind":"ping"}');
+      await vi.advanceTimersByTimeAsync(60001);
+      expect(t.relay.getDesktop(desktopId)?.agents[0]).toMatchObject({
+        updateState: "failed",
+        version: "1.0.0",
+        updateRevision: 1,
+      });
+      t.relay.updateAgent(desktopId, "codex", 0);
+      expect(socket.frames.filter((f) => f.includes("agents.update"))).toHaveLength(1);
+      await answer(socket, t, "agents.update", '{"version":"1.1.0"}');
+      expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("failed");
+      expect(t.relay.updateAgent(desktopId, "codex", 1)).toBe(true);
+      await answer(socket, t, "agents.update", '{"version":"0.9.0"}');
+      expect(t.relay.getDesktop(desktopId)?.agents[0]).toMatchObject({ updateState: "failed", version: "1.0.0" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("queues one update behind a Run and excludes new Runs until a verified reply", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t, { protocol: 2 });
+    await answer(
+      socket,
+      t,
+      "agents.detect",
+      JSON.stringify({
+        agents: [
+          {
+            agent: "codex",
+            installed: true,
+            login: "signed_in",
+            authMethods: [],
+            version: "1.0.0",
+            latestVersion: "1.1.0",
+          },
+        ],
+      }),
+    );
+    const first = t.relay.startSession("user:bot", desktopId, { runId: "run_first", agent: "codex" });
+    expect(t.relay.updateAgent(desktopId, "codex", 0)).toBe(true);
+    expect(t.relay.updateAgent(desktopId, "codex", 0)).toBe(true);
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("waiting");
+    await answer(socket, t, "session.start", JSON.stringify({ runId: "run_first", branch: "b", worktree: "/w" }));
+    await first;
+    await t.relay.onMessage(
+      socket,
+      rust.event(
+        "session.done",
+        JSON.stringify({
+          runId: "run_first",
+          seq: 1,
+          status: "succeeded",
+          durationMs: 100,
+          summary: "Done",
+          branch: "b",
+          exitCode: 0,
+        }),
+        undefined,
+        2,
+      ),
+    );
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("updating");
+    expect(await t.relay.startSession("user:bot", desktopId, { runId: "run_next", agent: "codex" })).toMatchObject({
+      ok: false,
+      error: { code: "session_busy" },
+    });
+    const cmd = await answer(socket, t, "agents.update", '{"version":"1.1.0"}');
+    expect(cmd.payload).toEqual({ agent: "codex" });
+    expect(socket.frames.some((f) => f.includes("agents.update"))).toBe(false);
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.version).toBe("1.1.0");
+  });
+
+  it("starts a waiting update on the next check when its Run ended without an event", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t, { protocol: 2 });
+    const installed = JSON.stringify({
+      agents: [
+        {
+          agent: "codex",
+          installed: true,
+          login: "signed_in",
+          authMethods: [],
+          version: "1.0.0",
+          latestVersion: "1.1.0",
+        },
+      ],
+    });
+    await answer(socket, t, "agents.detect", installed);
+    const first = t.relay.startSession("user:bot", desktopId, { runId: "run_first", agent: "codex" });
+    await answer(socket, t, "session.start", JSON.stringify({ runId: "run_first", branch: "b", worktree: "/w" }));
+    await first;
+    t.relay.updateAgent(desktopId, "codex", 0);
+    vi.useFakeTimers();
+    try {
+      // The Desktop does not answer Stop. The relay ends the Run itself.
+      const stop = t.relay.cancelRun("run_first", "user");
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(await stop).toMatchObject({ ok: false });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("waiting");
+    const check = t.relay.detect(desktopId);
+    await answer(socket, t, "agents.detect", installed);
+    await check;
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("updating");
   });
 
   it("agents.detect result as agents.rs serializes it (no `version` when not installed)", async () => {

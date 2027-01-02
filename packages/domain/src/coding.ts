@@ -406,6 +406,9 @@ const folderEdit = {
 const folderId = z.string().min(1).max(200);
 
 export const ComputerAction = z.discriminatedUnion("action", [
+  z
+    .object({ action: z.literal("update-agent"), id: Id, agent: CodingAgent, revision: z.number().int().nonnegative() })
+    .strict(),
   z.object({ action: z.literal("remove"), account: SandboxAccount, computerId: Id }),
   z.object({ action: z.literal("add-agent"), id: Id, agent: CodingAgent }),
   z.object({ action: z.literal("remove-agent"), id: Id, agent: CodingAgent }),

@@ -695,7 +695,10 @@ export class CodingRunManager implements ExecutorSink {
     try {
       // The Run is visible now. Refuse launch if removal won after the first check.
       if (agent && !(await this.d.claimAgent(desktop?.id ?? computer!.computerId, agent)))
-        throw new ExecutorError("auth_not_allowed", "This coding agent is off. Choose another coding agent.");
+        throw new ExecutorError(
+          "auth_not_allowed",
+          "This coding agent is off or updating. Choose another coding agent.",
+        );
       let exec: CodingExecutor;
       if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
       else {

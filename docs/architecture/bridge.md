@@ -110,7 +110,8 @@ Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No 
 | Command | Payload and Behavior |
 |---|---|
 | `folders.remove` | Version 2 only. Remove an allowed path without deleting files. |
-| `agents.detect` | Report installed Coding Agents, versions, and login status (never read vendor tokens) |
+| `agents.detect` | Report installed Coding Agents, versions, available updates, and login status. |
+| `agents.update` | Version 2 only. [Update one installed Coding Agent](./bridge-protocol.md#version-2-coding-agent-updates) by ID after its Runs end. |
 | `session.start` | `{agent, projectDir, prompt, mode, runId, budget}`: create a git worktree and spawn the official binary |
 | `session.input` | Send follow-up input or an Approval decision to an active session |
 | `session.cancel` | Stop an active session immediately (kill switch) |

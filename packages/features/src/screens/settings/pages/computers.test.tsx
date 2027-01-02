@@ -221,3 +221,25 @@ it("opens Pairing from Add a desktop and keeps paired computers compact (#370)",
   expect(onAddCloud).toHaveBeenCalledWith(true);
   expect(screen.getByRole("button", { name: "Pause all Runs" })).toBeTruthy();
 });
+
+it("updates each online installation once and skips offline Desktops", async () => {
+  const agents = [{ agent: "codex", installed: true, login: "signed_in", version: "1.0.0", latestVersion: "1.1.0" }];
+  const desktops = ["Studio", "Laptop", "Offline"].map((name, i) => ({
+    id: "dsk_" + i,
+    name,
+    agents,
+    platform: "linux",
+    presence: i === 2 ? "offline" : "online",
+    folders: [],
+  }));
+  const computerAction = vi.fn(async () => EMPTY.computer);
+  render(
+    <Providers client={fakeClient({ getComputers: async () => ({ ...EMPTY, desktops }), computerAction })}>
+      <ComputersPage onPair={vi.fn()} onOpen={vi.fn()} />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Update all" }));
+  await waitFor(() => expect(computerAction).toHaveBeenCalledTimes(2));
+  for (const id of ["dsk_0", "dsk_1"])
+    expect(computerAction).toHaveBeenCalledWith({ action: "update-agent", agent: "codex", revision: 0, id });
+});
