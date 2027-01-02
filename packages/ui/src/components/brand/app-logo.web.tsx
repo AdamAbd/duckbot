@@ -31,7 +31,7 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       className={cn(
         "shrink-0 select-none",
         tile && "rounded-sm bg-white",
-        ["github", "openai", "codex", "anthropic", "elevenlabs", "vercel"].includes(app) && "dark:invert",
+        ["resend", "github", "openai", "codex", "anthropic", "elevenlabs", "vercel"].includes(app) && "dark:invert",
         className,
       )}
       style={style}

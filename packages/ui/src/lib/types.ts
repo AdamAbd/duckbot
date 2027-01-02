@@ -21,6 +21,7 @@ export type AppLogoName =
   | "opencode"
   | "claude"
   | "claude-code"
+  | "resend"
   | "cloudflare"
   | "vercel"
   | "codex"

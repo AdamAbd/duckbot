@@ -2,10 +2,9 @@ import { z } from "zod";
 import { Id, Timestamp } from "./ids";
 
 /**
- * Phase 2 M8 Email Surface (roadmap phase-2.md "Email"). Inbound mail arrives through one
- * Cloudflare Email Routing catch-all rule. Each Bot has one address `<bot>.<handle>@<domain>`.
- * Outbound mail always uses Action Class `send` (send-preview Approval card). Email is the only
- * BYOK exception (ADR 0007). Pure rules only: the harness parses MIME and talks to D1.
+ * Incoming email uses the operator domain until M47-3.
+ * Resend sends from the Bot slug on the verified User domain (ADR 0016).
+ * Each send needs an Approval.
  */
 
 /** Largest body text (characters) a Bot reads from one email. */
@@ -37,8 +36,48 @@ export const BotEmailAddress = z.object({
 });
 export type BotEmailAddress = z.infer<typeof BotEmailAddress>;
 
-/** `GET /api/email`. `configured` is false until the owner sets `EMAIL_DOMAIN`. */
+export const EmailDomain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(189)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/);
+
+export const ConnectEmail = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("connect"),
+    domain: EmailDomain,
+    key: z
+      .string()
+      .trim()
+      .regex(/^re_[A-Za-z0-9_-]{1,250}$/),
+  }),
+  z.object({ action: z.literal("check") }),
+  z.object({ action: z.literal("disconnect") }),
+]);
+export type ConnectEmail = z.infer<typeof ConnectEmail>;
+
+export const EmailRecord = z.object({
+  record: z.string(),
+  type: z.string(),
+  name: z.string(),
+  value: z.string(),
+  ttl: z.union([z.string(), z.number()]),
+  priority: z.number().nullable().optional(),
+  status: z.string(),
+});
+export const EmailConnection = z.object({
+  domain: z.string(),
+  status: z.enum(["waiting", "verified", "failed", "disconnected"]),
+  records: z.array(EmailRecord),
+  /** The domain was verified once. Until then, the Bots keep the operator address. */
+  inUse: z.boolean(),
+});
+export type EmailConnection = z.infer<typeof EmailConnection>;
+
+/** `GET /api/email`. A verified connection or an operator address can send. */
 export const EmailSettingsView = z.object({
+  connection: EmailConnection.optional(),
   configured: z.boolean(),
   domain: z.string().nullable(),
   handle: z.string().nullable(),
@@ -104,9 +143,9 @@ export type IncomingEmail = z.infer<typeof IncomingEmail>;
 
 // ------------------------------------------------------------------------------- Addresses
 
-/** `<bot>.<handle>@<domain>` (lowercase). */
-export function botEmailAddress(botSlug: string, handle: string, domain: string): string {
-  return `${botSlug}.${handle}@${domain}`.toLowerCase();
+/** Only the operator domain needs a handle. A Bot keeps its slug after a rename. */
+export function botEmailAddress(botSlug: string, handle: string | null, domain: string): string {
+  return `${botSlug}${handle === null ? "" : "." + handle}@${domain}`.toLowerCase();
 }
 
 /** Bare lowercase address from `"Name" <a@b.c>` or `a@b.c`. Null when no address. */

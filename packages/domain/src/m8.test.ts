@@ -19,6 +19,12 @@ import {
 import { effectiveThemeChoice, resolveTheme, ThemeChoice, UpdateAccountInput, User } from "./user";
 
 describe("M8 email addresses", () => {
+  it("keeps distinct Bot slugs on the User domain without the operator handle", () => {
+    expect(botEmailAddress("code-bot", null, "mail.example.com")).toBe("code-bot@mail.example.com");
+    expect(botEmailAddress("code-bot-2", null, "mail.example.com")).toBe("code-bot-2@mail.example.com");
+    expect(botEmailAddress("code-bot-copy123", null, "mail.example.org")).toBe("code-bot-copy123@mail.example.org");
+  });
+
   it("builds and parses <bot>.<handle>@<domain>", () => {
     const address = botEmailAddress("chief-of-staff", "alex", "duckbot.email");
     expect(address).toBe("chief-of-staff.alex@duckbot.email");

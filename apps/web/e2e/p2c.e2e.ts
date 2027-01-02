@@ -1,3 +1,4 @@
+import { emailLoading } from "./email-loading";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -357,4 +358,83 @@ describe("Chat settings in General (#71)", () => {
     expect(me().advancedMode).toBe(true);
     expect(call("/api/me", "PATCH", { advancedMode: false }).status).toBe(200);
   });
+});
+
+describe("Email with Resend", () => {
+  const domain = "mail.example.com";
+  const page = () => a.open(`${servers.webUrl}/chat/${COS}?settings=email`);
+  const capture = (name: string) => {
+    if (!SHOTS) return;
+    for (const width of [1440, 390]) {
+      a.resize(width, width === 390 ? 844 : 900);
+      for (const theme of ["light", "dark"]) {
+        a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+        a.js("new Promise(resolve=>setTimeout(()=>resolve(true),350))");
+        shot(`email-${name}-${width}-${theme}`);
+      }
+    }
+    a.resize(1440, 900);
+    a.js('document.documentElement.classList.remove("dark")');
+  };
+
+  it("refuses a sending-only key and keeps the operator address", () => {
+    if (SHOTS) {
+      a.open(`${servers.webUrl}/chat/${COS}`);
+      a.waitFor(`!!document.querySelector('[contenteditable=true]')`);
+      emailLoading(
+        a,
+        () =>
+          a.js('(history.pushState({},"","?settings=email"),window.dispatchEvent(new PopStateEvent("popstate")),true)'),
+        capture,
+      );
+    } else page();
+    a.waitText("Cloudflare Email");
+    capture("choose");
+    a.clickButton("Connect Resend");
+    a.fill("#email-domain", domain);
+    a.clickButton("Continue");
+    a.waitText("Full access key");
+    capture("key");
+    a.fill("#resend-key", "re_sending");
+    a.clickButton("Continue");
+    a.waitText("This key can only send.");
+    expect(a.js('document.querySelector("#resend-key").value')).toBe("");
+    capture("wrong");
+    expect(call<EmailSettingsJson>("/api/email").body.addresses[0]?.address).toBe(address);
+  }, 90000);
+
+  it("shows DNS records and checks the domain after Settings closes", async () => {
+    a.fill("#resend-key", "re_pending");
+    a.clickButton("Continue");
+    a.waitText("resend._domainkey.mail");
+    capture("records");
+    expect(call<EmailSettingsJson>("/api/email").body.addresses[0]?.address).toBe(address);
+    a.open(`${servers.webUrl}/chat/${COS}`);
+    const view = () => call<EmailSettingsJson>("/api/email").body;
+    await until(() => view().addresses.some((x) => x.address === COS + "@" + domain), 65000, "background verification");
+    expect(JSON.stringify(view())).not.toContain("re_pending");
+    page();
+    a.waitText(COS + "@" + domain);
+    capture("verified");
+    a.clickButton("Add a sender");
+    a.waitText("This person can give work");
+    capture("sender");
+    a.fill("#sender", "friend@example.org");
+    a.clickButton("Add");
+    a.waitText("friend@example.org");
+    a.clickButton("Disconnect");
+    a.waitText("Disconnect Resend?");
+    capture("confirm");
+    a.js(
+      `([...document.querySelectorAll('[role=alertdialog] button')].find((x) => x.textContent === "Disconnect").click(), true)`,
+    );
+    a.waitText("Resend is disconnected");
+    capture("disconnected");
+    expect(view().addresses).toEqual([]);
+    expect(view().allowedSenders).toContain("friend@example.org");
+    expect(call("/api/email", "POST", { action: "connect", domain, key: "re_failed" }).status).toBe(200);
+    page();
+    a.waitText("Verification failed.");
+    capture("failed");
+  }, 150000);
 });

@@ -157,7 +157,8 @@ beforeAll(async () => {
       ready: `!!document.querySelector('[data-slot="task-panel"]')`,
     },
     { name: "routines", path: "/routines", ready: `document.querySelector("h1")?.textContent === "Routines"` },
-    { name: "settings", path: "/desk?settings=account", ready: text("Add sender") },
+    { name: "settings", path: "/desk?settings=account", ready: text("Download your data") },
+    { name: "email", path: "/desk?settings=email", ready: text("Who can email your Bots") },
   ];
   a.open(`${servers.webUrl}/sign-in`);
   signIn();
@@ -239,7 +240,7 @@ describe("the sidebar", () => {
       a.js(
         `(() => {const s=getComputedStyle(document.querySelector('${selector}'));return [s.fontSize,s.fontWeight]})()`,
       );
-    go("/desk?settings=account", text("Add sender"));
+    go("/desk?settings=account", text("Download your data"));
     expect.soft(styles("[role=dialog] h2")).toEqual(["16px", "600"]);
     expect.soft(styles("[role=dialog] [aria-current=page]")).toEqual(["14px", "600"]);
     expect.soft(styles("[role=dialog] [data-slot=avatar-fallback]")).toEqual(["24px", "500"]);
@@ -354,9 +355,9 @@ describe("the sidebar", () => {
           return last && Math.abs(view.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom) < 30;
         })()`);
       }
-      if (page.name === "settings" && width === 390) {
+      if (page.name === "email" && width === 390) {
         // Test the sender action even when the email addresses wrap and push it below the fold.
-        a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add sender")
+        a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add a sender")
           .scrollIntoView({ block: "center", behavior: "instant" }) ?? true`);
         expect(a.js<string[]>(BAD_CONTROLS)).toEqual([]);
       }

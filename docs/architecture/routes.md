@@ -226,10 +226,10 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=skills&add=skill` — The `+` menu: `From GitHub`, `Upload files`, and `Make with a Bot`. The current page accepts a GitHub link and includes `Upload files`
 - `?settings=skills&add=upload` — Upload a Skill. `&review=<skill>` opens its review
 - `?settings=skills&add=skill&review=<skill>` — Skill source and Action Class review before install
-- `?settings=email` — Email: choose a service, or the service, the Bot addresses, and the allowed senders. The seven `email` lines are planned for [M47](../roadmap/phase-3-email.md)
+- `?settings=email` — Email: choose a service, or the service, the Bot addresses, and the allowed senders. [M47](../roadmap/phase-3-email.md) adds each service in steps.
 - `?settings=email&add=cloudflare` — Connect Cloudflare Email with an API token. `&step=domain` selects the domain
-- `?settings=email&add=resend` — Connect Resend with a key
-- `?settings=email&view=setup` — The set-up steps, or the records that the User adds
+- `?settings=email&add=resend` — Enter a domain and a Full access key.
+- `?settings=email&show=setup` — The DNS records for Resend. The page below Settings keeps `view`.
 - `?settings=email&view=service` — The connected service: test, domain, and token or key. `&remove=1` disconnects it
 - `?settings=email&bot=<bot>` — The address and the switches of one Bot
 - `?settings=email&add=sender` — Add an allowed sender

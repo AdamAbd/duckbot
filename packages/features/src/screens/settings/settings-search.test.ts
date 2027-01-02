@@ -55,14 +55,22 @@ it("finds the tab Notifications by its name and by its choices", () => {
   expect(find("this phone", "mobile")).toEqual(["notifications/Devices"]);
 });
 
+it("finds the Email tab by the service, the domain and the senders", () => {
+  for (const surface of ["web", "desktop", "mobile"] as const) {
+    expect(find("resend", surface)).toEqual(["email/Email service"]);
+    expect(find("domain", surface)).toEqual(["email/Email service"]);
+    expect(find("allowed senders", surface)).toEqual(["email/Allowed senders"]);
+  }
+});
+
 it("finds the settings of a new tab from its own list", () => {
   const added = {
-    id: "email",
-    label: "Email",
-    settings: [{ label: "Domain" }, { label: "Signature", notOnMobile: true }],
+    id: "letters",
+    label: "Letters",
+    settings: [{ label: "Letterhead" }, { label: "Signature", notOnMobile: true }],
   } as unknown as SettingsTab;
   const tabs = [...settingsTabs(false), added];
-  expect(find("domain", "web", tabs)).toEqual(["email/Domain"]);
-  expect(find("signature", "web", tabs)).toEqual(["email/Signature"]);
+  expect(find("letterhead", "web", tabs)).toEqual(["letters/Letterhead"]);
+  expect(find("signature", "web", tabs)).toEqual(["letters/Signature"]);
   expect(find("signature", "mobile", tabs)).toEqual([]);
 });

@@ -286,12 +286,16 @@ export const emailSettings = sqliteTable(
       .primaryKey()
       .references(() => user.id, { onDelete: "cascade" }),
     handle: text("handle").notNull(),
+    emailDomain: text("email_domain"),
     /** JSON array of lowercase addresses. */
     allowedSenders: text("allowed_senders", { mode: "json" }).$type<string[]>().notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
-  (t) => [uniqueIndex("email_settings_handle_uq").on(t.handle)],
+  (t) => [
+    uniqueIndex("email_settings_handle_uq").on(t.handle),
+    uniqueIndex("email_settings_domain_uq").on(t.emailDomain),
+  ],
 );
 
 /** One email conversation of one Bot. All its mail runs in one Bot thread (`threadId`). */

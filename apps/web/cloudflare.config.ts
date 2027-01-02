@@ -195,7 +195,6 @@ export default defineConfig(({ mode }) => {
         EMAIL_DOMAIN: bindings.text(isProduction ? EMAIL_DOMAIN : local("EMAIL_DOMAIN", "duckbot.test")),
         EMAIL_PROVIDER: bindings.text(isProduction ? EMAIL_PROVIDER : local("EMAIL_PROVIDER", "fake")),
         EMAIL_REQUIRE_AUTH: bindings.text(isProduction ? "on" : local("EMAIL_REQUIRE_AUTH")),
-        RESEND_API_URL: bindings.text(isProduction ? "" : local("RESEND_API_URL")),
         // Cloudflare Email Service send binding (production only, when Email is on).
         ...(isProduction && EMAIL_DOMAIN && EMAIL_PROVIDER === "cloudflare" ? { EMAIL: bindings.sendEmail() } : {}),
 

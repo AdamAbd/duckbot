@@ -10,6 +10,7 @@ import type { SendBotEmailResult } from "./store";
  * sends `editedArgs`; the server re-hashes them, so the approved input is exactly what is sent.
  */
 export interface EmailToolPort {
+  from?(): Promise<string>;
   send(input: SendEmailInput, ctx: ToolRuntime): Promise<SendBotEmailResult>;
   failed?(result: Exclude<SendBotEmailResult, { status: "sent" }>, ctx: ToolRuntime): Promise<void>;
 }
@@ -30,5 +31,6 @@ export function emailTools(port: EmailToolPort): HarnessTool[] {
     inputSchema: SendEmailInput,
     label: (i) => `Sending an email to ${i.to}`,
   });
+  if (port.from) tool.approvalInput = async (input) => ({ ...SendEmailInput.parse(input), from: await port.from!() });
   return [tool];
 }
