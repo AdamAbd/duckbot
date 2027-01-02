@@ -1,3 +1,5 @@
+import { queryKeys, type ApiClient } from "@duckbot/data";
+import { matchQuery, onlineManager, type QueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { Platform as RN } from "react-native";
 
@@ -182,4 +184,78 @@ export async function presentLocalPush(input: { title: string; body?: string; da
     },
     trigger: RN.OS === "android" ? { channelId: NEEDS_YOU_CHANNEL } : null,
   });
+}
+
+type Desk = Awaited<ReturnType<ApiClient["listDesk"]>>;
+
+type Approvals = Awaited<ReturnType<ApiClient["listApprovals"]>>;
+
+function deskMatches(data: Desk | Desk["doneWhileAway"][number]) {
+  const items = "doneWhileAway" in data ? data.doneWhileAway : [data];
+  const closed = items.filter(
+    (item) => item.type === "approval" && (item.state === "resolved" || item.state === "expired"),
+  );
+  if (!closed.length) return;
+  return (push: PushData) =>
+    closed.some(
+      (item) =>
+        item.id === push.deskItemId &&
+        (push.approvalId === undefined || push.approvalId === item.refId) &&
+        (push.bot === undefined || push.bot === item.botId),
+    );
+}
+
+// A full-screen chat has no Tab Bar to load Desk. Some alerts have only the Desk item ID.
+function chatMatches(approvals: Approvals, desk?: Desk) {
+  const closed = approvals.filter((a) => a.status === "approved" || a.status === "denied" || a.status === "expired");
+  if (!closed.length) return;
+  return (push: PushData) => {
+    if (push.bot !== undefined || push.approvalId !== undefined) {
+      return closed.some((a) => a.botId === push.bot && a.id === push.approvalId);
+    }
+    const item = desk?.needsYou.find((item) => item.type === "approval" && item.id === push.deskItemId);
+    return item && closed.some((a) => a.botId === item.botId && a.id === item.refId);
+  };
+}
+
+/** Observe existing server loads. Missing items, optimistic writes and failed loads prove nothing. */
+export function watchDeskNotifications(client: QueryClient, userId: string, active: () => boolean, since: number) {
+  if (RN.OS !== "android") return;
+  let watching = true;
+  const current = () =>
+    watching &&
+    active() &&
+    onlineManager.isOnline() &&
+    client.getQueryData<Awaited<ReturnType<ApiClient["me"]>>>(queryKeys.me)?.user.id === userId;
+  const starts = new WeakMap<object, number>();
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const { query, action } = event;
+    const desk = matchQuery({ queryKey: queryKeys.allDesk }, query);
+    const [, bot] = query.queryKey;
+    if (!desk && !(typeof bot === "string" && matchQuery({ queryKey: queryKeys.allApprovals(bot) }, query))) return;
+    if (action.type === "fetch" && current()) starts.set(query, Date.now());
+    if (action.type !== "success" || action.manual || !current()) return;
+    const started = starts.get(query);
+    if (started === undefined) return;
+    const matches = desk
+      ? deskMatches(query.state.data as Desk | Desk["doneWhileAway"][number])
+      : chatMatches(query.state.data as Approvals, client.getQueryData<Desk>(queryKeys.desk()));
+    if (!matches) return;
+    void Notifications.getPresentedNotificationsAsync()
+      .then(async (notifications) => {
+        for (const { date, request } of notifications) {
+          if (!current()) return;
+          if (!(date >= since && date <= started)) continue;
+          const payload = request.content.data;
+          if (payload?.kind !== "approval-needed" || !matches(payload)) continue;
+          await Notifications.dismissNotificationAsync(request.identifier).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  });
+  return () => {
+    watching = false;
+    unsubscribe();
+  };
 }

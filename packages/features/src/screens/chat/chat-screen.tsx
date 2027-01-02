@@ -111,7 +111,7 @@ import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import type { LiveCallCloseReason } from "./live-call.types";
-import { LiveCall } from "./live-call";
+import { LiveCall, LiveCallCard } from "./live-call";
 import { blockedMicrophone, isRecording, useDictation } from "./use-dictation";
 import { useReadAloud, useSpeechPlayer } from "./use-read-aloud";
 import { useFileDrop } from "./use-file-drop";
@@ -572,6 +572,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (item.kind === "bot")
       return renderBot(item, index === lastBotIndex && canRetry, Boolean(editing) && index > editIndex);
     if (item.kind === "email") return <IncomingEmailCard email={item.email} createdAt={item.createdAt} />;
+    if (item.call) return <LiveCallCard bot={bot} call={item.call} text={item.text} />;
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
     const react = item.pending ? undefined : reactionsOf(item.id, item.reactions);

@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
 import { NavigationProvider } from "../../navigation";
-import { LiveCall } from "./live-call";
+import { LiveCall, LiveCallCard } from "./live-call";
 import { fakeClient, fakeStorage, Signed, stubDom, USER } from "../settings/test-utils";
 import { fakeMicrophone } from "./fake-microphone";
 
@@ -48,6 +48,7 @@ function open(expiresAt = Date.now() + 300000) {
       iceGatheringState = "complete";
       createDataChannel = () => channel;
       addTrack = () => {};
+      addTransceiver = () => ({ sender: { replaceTrack: async () => {} } });
       createOffer = async () => ({ sdp: "offer" });
       setLocalDescription = async () => {};
       setRemoteDescription = async () => channel.onopen();
@@ -57,8 +58,15 @@ function open(expiresAt = Date.now() + 300000) {
   const exchange = vi.fn(async () => new Response("answer"));
   vi.stubGlobal("fetch", exchange);
   const liveToken = vi.fn(async () => ({ token: "ek_fake", expiresAt, model: "gpt-realtime" }));
+  const liveAction = vi.fn(async () => ({ result: "Done" }));
   const saveCall = vi.fn(async (_bot: string, _words: string) => ({ id: "saved" }));
-  const client = fakeClient({ saveCall, me: async () => ({ user: USER, bots: [] }), liveToken } as never);
+  const client = fakeClient({
+    liveTools: async () => [],
+    liveAction,
+    saveCall,
+    me: async () => ({ user: USER, bots: [] }),
+    liveToken,
+  } as never);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const page = (bot: string) => (
@@ -89,6 +97,7 @@ function open(expiresAt = Date.now() + 300000) {
   return {
     peer,
     channel,
+    liveAction,
     say,
     emit,
     saveCall,
@@ -103,6 +112,7 @@ function open(expiresAt = Date.now() + 300000) {
 }
 it("starts nothing on Not now", async () => {
   const { liveToken } = open();
+  expect(await screen.findByText("Approvals need a tap")).toBeTruthy();
   fireEvent.click(await screen.findByText("Not now"));
   expect(liveToken).not.toHaveBeenCalled();
   expect(mic.open()).toBe(0);
@@ -162,23 +172,88 @@ async function connectedCall() {
   return call;
 }
 
-it.each(["channel error", "channel close", "peer failure"])("saves the last words once on %s", async (failure) => {
-  const { channel, peer, say, saveCall, onClose, close } = await connectedCall();
-  act(() => {
-    say("One last word.");
-    if (failure === "channel error") channel.onerror();
-    if (failure === "channel close") channel.onclose();
-    if (failure === "peer failure") {
-      peer.connectionState = "failed";
-      peer.onconnectionstatechange();
-    }
-  });
-  await waitFor(() => expect(onClose).toHaveBeenCalledWith("ended"));
-  act(() => channel.onclose());
-  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: One last word.");
-  expect(onClose).toHaveBeenCalledTimes(1);
-  expect(close).toHaveBeenCalled();
-  expect(mic.open()).toBe(0);
+it.each(["channel error", "channel close", "peer failure"])(
+  "gets a new token and saves both sides once after %s",
+  async (failure) => {
+    const { channel, peer, say, saveCall, liveToken, onClose, liveAction, emit } = await connectedCall();
+    const action = {
+      type: "response.function_call_arguments.done",
+      call_id: "call_1",
+      name: "echo_send",
+      arguments: "{}",
+    };
+    await act(async () => {
+      say("One last word.");
+      emit(action);
+    });
+    vi.useFakeTimers();
+    await act(async () => {
+      if (failure === "channel error") channel.onerror();
+      if (failure === "channel close") channel.onclose();
+      if (failure === "peer failure") {
+        peer.connectionState = "failed";
+        peer.onconnectionstatechange();
+      }
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(liveToken).toHaveBeenCalledTimes(2);
+    expect(liveToken).toHaveBeenLastCalledWith("chief", "You: One last word.");
+    expect(screen.getByText("Listening")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => {
+      emit(action);
+      emit({ ...action, call_id: "unexpected_new_id" });
+      say("Back again.");
+    });
+    expect(liveAction).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText("End call"));
+    expect(saveCall).toHaveBeenCalledExactlyOnceWith(
+      "chief",
+      "You: One last word.\n\nYou: Back again.",
+      expect.objectContaining({ lost: false }),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("keeps only words and no sound in storage, logs and the save request", async () => {
+  const { emit, saveCall, storage, qc } = await connectedCall();
+  const audio = "ZHVja2JvdC1zeW50aGV0aWMtYXVkaW8=";
+  const logs = (["log", "info", "warn", "error", "debug"] as const).map((key) =>
+    vi.spyOn(console, key).mockImplementation(() => {}),
+  );
+  try {
+    act(() => {
+      emit({ type: "response.output_item.added", item: { type: "message", id: "reply" } });
+      emit({ type: "response.output_audio.delta", delta: audio });
+      emit({
+        type: "response.done",
+        response: {
+          output: [{ type: "message", content: [{ type: "output_audio", audio, transcript: "Words only." }] }],
+        },
+      });
+    });
+    fireEvent.click(screen.getByLabelText("End call"));
+    expect(saveCall).toHaveBeenCalledExactlyOnceWith(
+      "chief",
+      "Chief: Words only.",
+      expect.objectContaining({ lost: false }),
+    );
+    expect(
+      JSON.stringify([
+        saveCall.mock.calls,
+        storage.keys().map((k) => storage.get(k)),
+        qc
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data),
+        logs.map((l) => l.mock.calls),
+      ]),
+    ).not.toContain(audio);
+    expect(API.saveCall.body.safeParse({ words: "hello", audio }).success).toBe(false);
+  } finally {
+    for (const log of logs) log.mockRestore();
+  }
 });
 
 it("keeps listening after a recoverable OpenAI error", async () => {
@@ -188,7 +263,11 @@ it("keeps listening after a recoverable OpenAI error", async () => {
   expect(mic.open()).toBe(1);
   act(() => say("Still here."));
   fireEvent.click(screen.getByLabelText("End call"));
-  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: Still here.");
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith(
+    "chief",
+    "You: Still here.",
+    expect.objectContaining({ lost: false }),
+  );
 });
 
 it("saves a long call at speaker boundaries without dropping words", async () => {
@@ -201,11 +280,11 @@ it("saves a long call at speaker boundaries without dropping words", async () =>
   });
   fireEvent.click(screen.getByLabelText("End call"));
   const words = "You: " + first + "\n\nYou: " + last;
-  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", words);
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", words, expect.objectContaining({ lost: false }));
   expect(API.saveCall.body.safeParse({ words }).success).toBe(true);
 });
 
-it("allows a brief peer interruption but ends a sustained one", async () => {
+it("allows a brief peer interruption and retries after a sustained one", async () => {
   const { peer, onClose, say, saveCall } = await connectedCall();
   vi.useFakeTimers();
   act(() => {
@@ -224,7 +303,74 @@ it("allows a brief peer interruption but ends a sustained one", async () => {
     peer.onconnectionstatechange();
     vi.advanceTimersByTime(10000);
   });
-  expect(onClose).toHaveBeenCalledExactlyOnceWith("ended");
-  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: After recovery");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(saveCall).not.toHaveBeenCalled();
+  expect(screen.getByText("Connecting again…")).toBeTruthy();
   expect(mic.open()).toBe(0);
+});
+
+it("keeps the call for exactly one minute when new tokens fail", async () => {
+  const { channel, say, liveToken, onClose, saveCall } = await connectedCall();
+  vi.useFakeTimers();
+  liveToken.mockRejectedValue(new Error("Offline"));
+  await act(async () => {
+    say("Not yet");
+    channel.onclose();
+    await vi.advanceTimersByTimeAsync(59999);
+  });
+  expect(screen.getByText("Connecting again…")).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(saveCall).not.toHaveBeenCalled();
+  expect(liveToken.mock.calls.length).toBeGreaterThan(1);
+  await act(async () => vi.advanceTimersByTimeAsync(1).then(() => {}));
+  expect(onClose).toHaveBeenCalledExactlyOnceWith("ended");
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith(
+    "chief",
+    "You: Not yet",
+    expect.objectContaining({ lost: true, seconds: 60 }),
+  );
+});
+
+it("keeps the microphone off when a muted call connects again", async () => {
+  const { channel } = await connectedCall();
+  fireEvent.click(screen.getByLabelText("Mute"));
+  vi.useFakeTimers();
+  await act(async () => {
+    channel.onclose();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(screen.getByText("You are muted")).toBeTruthy();
+  expect(mic.open()).toBe(0);
+  await act(async () => {
+    fireEvent.click(screen.getByLabelText("Unmute"));
+  });
+  expect(mic.open()).toBe(1);
+});
+
+it("cancels the retry and saves once on End", async () => {
+  const { channel, saveCall, liveToken } = await connectedCall();
+  vi.useFakeTimers();
+  act(() => channel.onclose());
+  fireEvent.click(screen.getByLabelText("End call"));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(61000);
+  });
+  expect(saveCall).toHaveBeenCalledOnce();
+  expect(liveToken).toHaveBeenCalledOnce();
+});
+
+it("reads all parts of a saved call when chat loaded only the last message", async () => {
+  const call = { id: crypto.randomUUID(), count: 2, lost: true, seconds: 60 };
+  const listMessages = vi.fn(async () =>
+    ["You: Earlier", "Chief: Last"].map((line) => ({ parts: [{ type: "text", content: "Live Call\n\n" + line }] })),
+  );
+  render(
+    <ApiClientProvider client={fakeClient({ listMessages })}>
+      <LiveCallCard bot="chief" call={call} text="Live Call\n\nChief: Last" />
+    </ApiClientProvider>,
+  );
+  expect(screen.getByText("1 minute · Connection lost")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Read the words" }));
+  await screen.findByText(/You: Earlier.*Chief: Last/);
+  expect(listMessages).toHaveBeenCalledWith("chief", undefined, "call:" + call.id);
 });
