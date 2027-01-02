@@ -135,7 +135,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
           : "Listening";
   const level = chat.mode === "speaking" ? chat.outputLevel : chat.inputLevel;
   return (
-    <div className="w-full max-w-chat-column rounded-4xl border bg-card p-4 text-sm shadow-md">
+    <div className="w-full max-w-chat-column rounded-4xl bg-card px-3 py-4 text-sm shadow-md ring-1 ring-border md:px-4">
       {captions ? (
         <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
           {chat.pendingAssistantTranscript ??
@@ -146,7 +146,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
       ) : null}
       <div className="flex items-center gap-2 md:gap-4">
         <DuckAvatar character={character} size={48} />
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p role="status" className="font-medium">
             {state}
           </p>

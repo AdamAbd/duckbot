@@ -1,5 +1,5 @@
 import { ECHO_MODEL_ID, MODEL_KEY_BINDINGS } from "@duckbot/domain";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import type { ApiClient } from "@duckbot/data";
 import { expect } from "vite-plus/test";
 import type { Browser } from "./f1-browser";
@@ -54,6 +54,12 @@ export async function liveCall(
           b.js(
             `[...document.querySelectorAll("button,span")].find(e=>__visible(e)&&e.textContent.trim()===${JSON.stringify(focus)})?.scrollIntoView({block:"center"})??true`,
           );
+        const measures =
+          b.js(`[...document.querySelectorAll("p,button,span,h2")].filter(e=>__visible(e)&&/^(Needs your Approval|Tap Approve or Deny|Connecting again…|The call stays open for a minute|Call ended|Read the words|Deny|Approve|Start|Not now)$/.test(e.textContent.trim())).map(e=>{
+          const css=getComputedStyle(e),r=e.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(e);
+          return [e.textContent,r.width,r.height,range.getBoundingClientRect().width,css.fontSize,css.fontWeight,css.color,css.borderRadius,...[e.parentElement,e.parentElement.parentElement,e.parentElement.parentElement.parentElement].map(p=>{const s=getComputedStyle(p);return [p.offsetWidth,p.offsetHeight,s.padding,s.gap,s.borderRadius]})]
+        })`);
+        writeFileSync(`${dir}/${surface}-${width}-${theme}-${state}.json`, JSON.stringify(measures));
         b.screenshot(`${dir}/${surface}-${width}-${theme}-${state}.png`);
       }
     }

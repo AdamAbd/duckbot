@@ -5313,7 +5313,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         if (action.stop) kv.put(key, "");
         if (action.stop || !action.name || !action.args || this.settings().paused) return refused;
         // No await between the claim and the Turn insert. Keep the claim even after Stop or failure.
-        const runId = "run_" + crypto.randomUUID();
+        const runId = "run_live_" + crypto.randomUUID();
         kv.put(key, runId);
         kv.put("live-run:" + runId, true);
         this.startTurn({ runId, threadId: DEFAULT_THREAD_ID, origin: "user", originConnectionId: null, live: action });

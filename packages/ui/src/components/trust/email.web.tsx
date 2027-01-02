@@ -43,6 +43,7 @@ export function EmailSendPreview({
   edited,
   status = "pending",
   error,
+  fixedInput,
   onEdit,
   onBodyChange,
   onCancel,
@@ -105,14 +106,16 @@ export function EmailSendPreview({
       ) : (
         <div className="flex flex-wrap items-center gap-2 p-2">
           <Button onClick={onSend} disabled={state === "limit"}>
-            Send
+            {fixedInput ? "Approve send" : "Send"}
           </Button>
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          <Button className="ml-auto" variant="ghost" onClick={onEdit}>
-            Edit
-          </Button>
+          {fixedInput ? null : (
+            <Button className="ml-auto" variant="ghost" onClick={onEdit}>
+              Edit
+            </Button>
+          )}
         </div>
       )}
     </ThreadCard>
