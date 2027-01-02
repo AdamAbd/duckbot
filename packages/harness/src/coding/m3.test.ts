@@ -381,7 +381,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
     await until(() => t.relay.getDesktop(id)?.canRemoveFolder);
     const start = t.relay.startSession("bot", id, { runId: "run_race", projectDir: path + "/child" });
     expect(t.relay.removeFolder(id, path, 0)).toBe(false);
-    await start;
+    await expect(start).resolves.toMatchObject({ ok: false, error: { code: "agent_not_installed" } });
     t.duringVerify(async () => expect(t.relay.removeFolder(id, path, 0)).toBe(true));
     await t.connect(d);
     await until(() => d.folders.length === 0);

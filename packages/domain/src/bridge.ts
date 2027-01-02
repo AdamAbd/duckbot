@@ -30,14 +30,14 @@ export const BridgeCloseCode = {
   unsupportedProtocol: 4426,
 } as const;
 
-export const BRIDGE_COMMANDS = [
+const VERSION_ONE_COMMANDS = [
   "agents.detect",
   "session.start",
   "session.input",
   "session.cancel",
   "projects.list",
-  "folders.remove",
 ] as const;
+export const BRIDGE_COMMANDS = [...VERSION_ONE_COMMANDS, "folders.remove"] as const;
 /** Reserved names have no executable payload schema until their feature ships. */
 export const BridgeReservedCommand = z.enum([
   "view.start",
@@ -337,7 +337,7 @@ const commandFields = {
   deadlineMs: z.number().int(),
 };
 export const BridgeCommandFrame = z.discriminatedUnion("v", [
-  z.object({ ...commandFields, v: z.literal(1), name: BridgeCommandName }),
+  z.object({ ...commandFields, v: z.literal(1), name: z.enum(VERSION_ONE_COMMANDS) }),
   z.object({ ...commandFields, v: z.literal(2), name: z.union([BridgeCommandName, BridgeReservedCommand]) }),
 ]);
 export type BridgeCommandFrame = z.infer<typeof BridgeCommandFrame>;
