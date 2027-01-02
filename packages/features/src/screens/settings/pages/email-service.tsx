@@ -1,5 +1,5 @@
 import { useApiClient, usePlatform } from "@duckbot/data";
-import { EmailDomain, type EmailConnection, type ConnectEmail } from "@duckbot/domain";
+import { receiveRecord, EmailDomain, type EmailConnection, type ConnectEmail } from "@duckbot/domain";
 import { AppLogo, Box, Button, copyText, Icon, ListSection, Text, toast, useIsMobile } from "@duckbot/ui";
 import { Check, CircleCheck, Clock, Copy, ExternalLink, Info } from "lucide-react";
 import type { SettingsPageProps } from "../settings-tab";
@@ -197,6 +197,38 @@ export function EmailService({
     );
   const { status, records } = connection;
   const found = records.filter((r) => r.status === "verified").length;
+  const section = (legend: string, rows: EmailConnection["records"]) => (
+    <ListSection
+      legend={legend}
+      items={rows.map((r, i) => ({
+        id: r.type + r.name + i,
+        media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
+        title: r.name,
+        description: (
+          <Text as="span" className="break-all whitespace-pre-line text-sm text-muted-foreground">
+            {r.type +
+              " · " +
+              (r.status === "verified" ? "Found" : "Waiting") +
+              " · TTL " +
+              r.ttl +
+              (r.priority == null ? "" : " · Priority " + r.priority) +
+              "\n" +
+              r.value}
+          </Text>
+        ),
+        actions: <CopyEmail name={r.type + " " + r.name} value={r.value} />,
+      }))}
+    />
+  );
+  const mx = records.filter(receiveRecord);
+  const receive = mx.length ? (
+    <>
+      <Text className="text-sm text-muted-foreground">
+        Keep the MX records of an existing inbox. Use a separate subdomain for your Bots.
+      </Text>
+      {section("Receive", mx)}
+    </>
+  ) : null;
   if (status === "verified")
     return (
       <>
@@ -206,7 +238,7 @@ export function EmailService({
               id: "resend",
               title: "Resend",
               media: <AppLogo app="resend" size={20} />,
-              description: connection.domain + " · Sends email",
+              description: connection.domain + (connection.receiving ? " · Sends and receives" : " · Sends email"),
               actions: (
                 <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
                   Disconnect
@@ -215,11 +247,19 @@ export function EmailService({
             },
           ]}
         />
+        {!connection.receiving ? (
+          <>
+            {receive}
+            <Button variant="outline" disabled={busy} onClick={() => void change({ action: "check" })}>
+              Check again
+            </Button>
+          </>
+        ) : null}
         <ConfirmDialog
           open={leaving}
           onOpenChange={setLeaving}
           title="Disconnect Resend?"
-          description="Bots can't send email until you connect a service again."
+          description="Bots can't send or receive email until you connect a service again."
           confirmLabel="Disconnect"
           pendingLabel="Disconnecting…"
           pending={busy}
@@ -254,27 +294,11 @@ export function EmailService({
       <Text className="text-sm text-muted-foreground">
         Add these records where you bought your domain. It can take a few hours. You can close this page.
       </Text>
-      <ListSection
-        legend="Send"
-        items={records.map((r, i) => ({
-          id: r.type + r.name + i,
-          media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
-          title: r.name,
-          description: (
-            <Text as="span" className="break-all whitespace-pre-line text-sm text-muted-foreground">
-              {r.type +
-                " · " +
-                (r.status === "verified" ? "Found" : "Waiting") +
-                " · TTL " +
-                r.ttl +
-                (r.priority == null ? "" : " · Priority " + r.priority) +
-                "\n" +
-                r.value}
-            </Text>
-          ),
-          actions: <CopyEmail name={r.type + " " + r.name} value={r.value} />,
-        }))}
-      />
+      {section(
+        "Send",
+        records.filter((r) => !receiveRecord(r)),
+      )}
+      {receive}
       {mobile ? check : null}
       <Button variant="outline" disabled={busy} onClick={() => void change({ action: "disconnect" })}>
         Stop

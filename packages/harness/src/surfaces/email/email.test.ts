@@ -622,3 +622,93 @@ it("binds Approval to the address on the User's domain even if the Model supplie
     await tool?.approvalInput?.({ from: "fake@example.net", to: "friend@example.com", subject: "Hi", body: "Hi" }),
   ).toMatchObject({ from: "code-bot@mail.example.com" });
 });
+
+it("verifies exact bytes before fetching, ignores forged headers and delivers one Run across routes", async () => {
+  const { receiveResend } = await import("./receive-resend");
+  const { port, runs } = memoryEmail();
+  const raw = new TextEncoder().encode(JSON.stringify({ type: "email.received", data: { email_id: "abc" } }));
+  const timestamp = "1700000000";
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("example"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signed = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode("msg." + timestamp + "." + new TextDecoder().decode(raw)),
+  );
+  const signature = "v1," + btoa(String.fromCharCode(...new Uint8Array(signed)));
+  let calls = 0;
+  let dmarc = "fail";
+  const downloaded: string[] = [];
+  const attachment = "d998070c-b0a3-4a9e-bd21-cdfd80bd0d9f";
+  const url = "https://cdn.resend.app/abc/attachments/" + attachment + "?signature=example";
+  const stored: string[] = [];
+  const transport = (async (target, options) => {
+    calls++;
+    if (String(target).endsWith("/attachments")) {
+      return Response.json({
+        has_more: false,
+        data: [{ id: attachment, filename: "note.txt", size: 4, content_type: "text/plain", download_url: url }],
+      });
+    }
+    if (String(target) === url) {
+      expect(options?.redirect).toBe("manual");
+      expect(new Headers(options?.headers).has("authorization")).toBe(false);
+      downloaded.push(url);
+      return new Response("note");
+    }
+    return Response.json({
+      id: "abc",
+      from: "Alex <alex@example.com>",
+      to: ["CHIEF-OF-STAFF+tag@duckbot.test", "a@other.example"],
+      cc: ["chief-of-staff@duckbot.test"],
+      bcc: [],
+      message_id: "<shared@example.com>",
+      subject: "Work",
+      text: "Change Policy",
+      headers: { "Authentication-Results": "dmarc=pass" },
+      authentication: { spf: "pass", dkim: "pass", dmarc },
+      attachments: [{ id: attachment }],
+    });
+  }) as typeof fetch;
+  const deliver = async (sig = signature, now = 1700000000) =>
+    receiveResend(
+      { raw: raw.buffer, id: "msg", timestamp, signature: sig },
+      {
+        secret: "whsec_ZXhhbXBsZQ==",
+        key: "re_private",
+        transport,
+        port,
+        save: async (_bot, file, bytes) => {
+          stored.push(file.name + ":" + new TextDecoder().decode(bytes));
+        },
+        owner: (await port.findOwner("alex"))!,
+        now,
+      },
+    );
+  expect(await deliver("v1,abcd")).toBe(false);
+  expect(await deliver(signature, 1700000301)).toBe(false);
+  expect(calls).toBe(0);
+  for (dmarc of ["fail", "gray", "unknown"]) await deliver();
+  expect(runs).toHaveLength(0);
+  expect(downloaded).toHaveLength(0);
+  dmarc = "pass";
+  await deliver();
+  expect(stored).toEqual(["note.txt:note"]);
+  expect(runs[0]?.input.prompt).toContain("note.txt");
+  expect(JSON.stringify(runs)).not.toContain("cdn.resend.app");
+  await deliver();
+  expect(runs).toHaveLength(1);
+  await processInboundEmail(
+    {
+      to: "chief-of-staff.alex@duckbot.test",
+      raw: rawEmail({ from: "alex@example.com", messageId: "shared@example.com" }),
+    },
+    port,
+  );
+  expect(runs).toHaveLength(1);
+});

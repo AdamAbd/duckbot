@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { emailLoading } from "./email-loading";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -407,6 +408,9 @@ describe("Email with Resend", () => {
     a.fill("#resend-key", "re_pending");
     a.clickButton("Continue");
     a.waitText("resend._domainkey.mail");
+    a.waitText("Receive");
+    a.waitText("receive.example.org");
+    a.waitText("existing inbox");
     capture("records");
     expect(call<EmailSettingsJson>("/api/email").body.addresses[0]?.address).toBe(address);
     a.open(`${servers.webUrl}/chat/${COS}`);
@@ -415,7 +419,41 @@ describe("Email with Resend", () => {
     expect(JSON.stringify(view())).not.toContain("re_pending");
     page();
     a.waitText(COS + "@" + domain);
+    a.waitText("Sends and receives");
     capture("verified");
+    const hook = call<{ hook: string }>("/api/dev/email").body.hook;
+    const event = JSON.stringify({ type: "email.received", data: { email_id: "example" } });
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature =
+      "v1," +
+      createHmac("sha256", "example")
+        .update("msg." + timestamp + "." + event)
+        .digest("base64");
+    const post = (sig: string, token = hook) =>
+      fetch(servers.webUrl + "/api/webhooks/resend/" + token, {
+        method: "POST",
+        headers: { "svix-id": "msg", "svix-timestamp": timestamp, "svix-signature": sig },
+        body: event,
+      });
+    const before = call<{ policy: unknown }>(`/api/bots/${COS}/settings`).body.policy;
+    expect((await post("bad")).status).toBe(404);
+    expect((await post(signature, crypto.randomUUID())).status).toBe(404);
+    expect((await post(signature)).status).toBe(200);
+    expect((await post(signature)).status).toBe(200);
+    const approval = await until(
+      () => pending().find((p) => p.input["body"] === "Friday works."),
+      45000,
+      "Resend Approval",
+    );
+    expect(pending().filter((p) => p.input["body"] === "Friday works.")).toHaveLength(1);
+    expect(call(`/api/bots/${COS}/settings`).body).toMatchObject({ policy: before });
+    expect(view().allowedSenders).toEqual([email]);
+    a.open(`${servers.webUrl}/chat/${COS}`);
+    a.waitText("Friday works.");
+    capture("received");
+    expect(call(`/api/bots/${COS}/approvals/${approval.id}`, "POST", { approved: true }).status).toBe(200);
+    page();
+    a.waitText("Sends and receives");
     a.clickButton("Add a sender");
     a.waitText("This person can give work");
     capture("sender");

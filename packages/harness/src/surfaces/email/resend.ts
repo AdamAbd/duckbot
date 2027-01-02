@@ -1,4 +1,4 @@
-import { EmailRecord } from "@duckbot/domain";
+import { receiveRecord, EmailRecord } from "@duckbot/domain";
 import { z } from "zod";
 
 export class ResendFailure extends Error {
@@ -23,11 +23,12 @@ export async function requestResend(
   transport: typeof fetch,
   body?: unknown,
   idempotency?: string,
+  method = body === undefined ? "GET" : "POST",
 ) {
   const signal = AbortSignal.timeout(10000);
   try {
     const response = await transport("https://api.resend.com" + path, {
-      method: body === undefined ? "GET" : "POST",
+      method,
       redirect: "manual",
       signal,
       headers: {
@@ -82,10 +83,14 @@ function readDomain(raw: unknown, domain: string, id?: string) {
   const result = details.safeParse(raw);
   if (!result.success || result.data.name !== domain || (id && result.data.id !== id)) throw new ResendFailure();
   const data = result.data;
+  const send = data.records.filter((r) => !receiveRecord(r) && ["SPF", "DKIM"].includes(r.record));
+  const independent =
+    data.records.some(receiveRecord) && send.some((r) => r.record === "DKIM") && send.some((r) => r.record === "SPF");
   const status =
-    data.capabilities?.sending === "disabled" || data.status === "failed"
+    data.capabilities?.sending === "disabled" ||
+    (independent ? send.some((r) => r.status === "failed") : data.status === "failed")
       ? ("failed" as const)
-      : data.status === "verified"
+      : (independent ? send.every((r) => r.status === "verified") : data.status === "verified")
         ? ("verified" as const)
         : ("waiting" as const);
   return { id: data.id, status, records: data.records };

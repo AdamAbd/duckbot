@@ -144,3 +144,46 @@ it("never saves a sending-only key or leaks a reflected key", async () => {
   expect(seals).toBe(0);
   expect(writes).toBe(0);
 });
+
+it("upgrades a sending connection and deletes only the registered hook", async () => {
+  let state: StoredEmail = {
+    id: "domain",
+    sealed: {} as SealedSecret,
+    attempt: 0,
+    view: { domain: "mail.example.org", status: "verified", records: [], inUse: true },
+  };
+  const calls: string[] = [];
+  const service = new ResendConnection({
+    origin: "https://app.example.org",
+    read: async () => state,
+    write: async (next) => {
+      state = next;
+    },
+    clear: async () => {},
+    claim: async () => true,
+    seal: async () => ({}) as SealedSecret,
+    open: async () => "re_private",
+    schedule: async () => {},
+    transport: (async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      calls.push(init?.method + " " + path);
+      if (path === "/webhooks") return Response.json({ id: "mine", signing_secret: "whsec_YWJj" });
+      return Response.json({
+        id: "domain",
+        name: "mail.example.org",
+        status: "pending",
+        records: [
+          { record: "DKIM", name: "a", type: "TXT", value: "x", ttl: "Auto", status: "verified" },
+          { record: "SPF", name: "b", type: "MX", value: "y", ttl: "Auto", status: "verified" },
+          { record: "Receiving", name: "mail", type: "MX", value: "z", ttl: "Auto", status: "pending" },
+        ],
+      });
+    }) as typeof fetch,
+  });
+  await service.change({ action: "check" });
+  expect(await service.view()).toMatchObject({ status: "verified", receiving: false });
+  expect(JSON.stringify(state)).not.toContain("whsec_");
+  await service.change({ action: "disconnect" });
+  expect(calls).toContain("PATCH /domains/domain");
+  expect(calls.filter((c) => c.includes("/webhooks"))).toEqual(["POST /webhooks", "DELETE /webhooks/mine"]);
+});

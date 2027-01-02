@@ -23,7 +23,26 @@ A deleted Bot has no address. The Approval shows the sender.
 Disconnect removes the local key and stops sending. It keeps the domain in Resend.
 A User keeps the operator address until the first verification of the own domain, and until M47-8 without a connection.
 `Stop` before the first verification removes the setup and keeps the operator address.
-Incoming email on a Resend domain starts in M47-3.
+## M47-3
+
+Apply D1 migration `0031_email_webhook` before the Worker update.
+Set `PUBLIC_URL` to the public HTTPS origin of the Worker.
+Open Settings → Email to enable receiving on an existing connection.
+Duck Bot uses the saved key and creates one webhook for `email.received`.
+UserHub encrypts the signing Secret. Disconnect removes this webhook and keeps the domain.
+
+Use a separate subdomain if the domain has an inbox. Keep the MX records of that inbox.
+Add the MX record under `Receive` at your DNS provider.
+`Sends email` means the sending records are ready.
+`Sends and receives` means the receiving record and webhook are also ready.
+
+The webhook address identifies the connection. Duck Bot verifies the signature before it reads the event.
+Duck Bot reads the email with the key of the User.
+Only the [Resend authentication result](https://resend.com/docs/api-reference/emails/retrieve-received-email) can prove the sender.
+Resend supplies no domain for the SPF or DKIM result. Duck Bot requires a DMARC pass.
+A sender without a DMARC record cannot start a Run through Resend.
+Duck Bot ignores automatic replies. Each Bot accepts the same Message-ID only once.
+The operator address stays active until M47-8.
 
 ## Behavior before M47-2
 
