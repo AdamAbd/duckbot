@@ -193,9 +193,11 @@ import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import {
   answerSecretRequest,
+  hasPendingSecretRequest,
   notAddedNote,
   secretAnswersNote,
   secretRequestIdOf,
+  type HistoryMessage,
   type SecretAnswer,
 } from "../turn/messages";
 import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
@@ -1292,6 +1294,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             active.threadId,
             input.resume && background ? input.parentRunId : undefined,
             emailContext(surface),
+            active.runId,
           );
     const systemPrompts = [chiefOfStaffSystemPrompt(settings.copy ? "a shared Bot" : this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
@@ -3212,7 +3215,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     threadId: string,
     resumedRunId?: string,
     context: string | null = null,
-  ): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
+    activeRunId?: string,
+  ): Array<HistoryMessage> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })
@@ -3234,8 +3238,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         : [],
     );
     const isOwn = (runId: string | null) => runId !== null && own.has(this.rootRunId(runId));
-    const earlier = context && context !== threadId ? this.history(context) : [];
-    const rows = this.db
+    const earlier = context && context !== threadId ? this.history(context, undefined, null, activeRunId) : [];
+    const rawRows = this.db
       .select({
         id: schema.messages.id,
         role: schema.messages.role,
@@ -3252,16 +3256,103 @@ export class BotAgent extends Agent<HarnessEnv> {
       )
       .orderBy(asc(schema.messages.seq))
       .all()
-      .filter((r) => !context || context === threadId || isOwn(r.runId))
-      .map((r) => {
-        const parts = r.parts as MessagePart[];
-        if (!emailOf(parts) || isOwn(r.runId)) return { role: r.role, parts, reactions: reactions.get(r.id) };
+      .filter((r) => !context || context === threadId || isOwn(r.runId));
+    const omitToolsFor = this.finishedHeartbeatRunIds(rawRows, activeRunId);
+    const rows = rawRows.map((r) => {
+      const parts = r.parts as MessagePart[];
+      const omitTools = r.role === "assistant" && r.runId !== null && omitToolsFor.has(r.runId);
+      if (!emailOf(parts) || isOwn(r.runId)) {
         return {
           role: r.role,
-          parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
+          parts,
+          reactions: reactions.get(r.id),
+          ...(omitTools ? { omitTools: true } : {}),
         };
-      });
+      }
+      return {
+        role: r.role,
+        parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
+        ...(omitTools ? { omitTools: true } : {}),
+      };
+    });
     return [...earlier, ...rows];
+  }
+
+  /**
+   * Run IDs of finished Heartbeats in `rows` whose tool calls and tool results stay out of later
+   * Model requests. Active Heartbeats and Heartbeats waiting for an Approval or Secret keep them.
+   */
+  private finishedHeartbeatRunIds(
+    rows: ReadonlyArray<{ role: string; parts: unknown; runId: string | null }>,
+    activeRunId?: string,
+  ): Set<string> {
+    const runIds = [...new Set(rows.filter((r) => r.role === "assistant" && r.runId).map((r) => r.runId!))];
+    if (runIds.length === 0) return new Set();
+    const turnsByRun = new Map(
+      this.db
+        .select({ runId: schema.turns.runId, origin: schema.turns.origin, status: schema.turns.status })
+        .from(schema.turns)
+        .where(inArray(schema.turns.runId, runIds))
+        .all()
+        .map((t) => [t.runId, t]),
+    );
+    const missing = runIds.filter((id) => !turnsByRun.has(id));
+    const fallbackRuns =
+      missing.length > 0
+        ? new Map(
+            this.db
+              .select({ id: schema.runs.id, origin: schema.runs.origin, status: schema.runs.status })
+              .from(schema.runs)
+              .where(inArray(schema.runs.id, missing))
+              .all()
+              .map((r) => [r.id, r]),
+          )
+        : new Map<string, { id: string; origin: RunOrigin; status: string }>();
+
+    const heartbeatRuns = runIds.filter(
+      (id) => (turnsByRun.get(id)?.origin ?? fallbackRuns.get(id)?.origin) === "heartbeat",
+    );
+    if (heartbeatRuns.length === 0) return new Set();
+
+    const activeRoot = activeRunId ? this.rootRunId(activeRunId) : null;
+    const rootOf = new Map(heartbeatRuns.map((id) => [id, this.rootRunId(id)]));
+    const rootIds = [...new Set(rootOf.values())];
+    const rootRuns = new Map(
+      this.db
+        .select({ id: schema.runs.id, status: schema.runs.status })
+        .from(schema.runs)
+        .where(inArray(schema.runs.id, rootIds))
+        .all()
+        .map((r) => [r.id, r.status]),
+    );
+
+    const keepRoots = new Set<string>();
+    for (const id of heartbeatRuns) {
+      const root = rootOf.get(id)!;
+      const turnStatus = turnsByRun.get(id)?.status;
+      const runStatus = rootRuns.get(root);
+      if (
+        root === activeRoot ||
+        turnStatus === "working" ||
+        turnStatus === "waiting" ||
+        runStatus === "running" ||
+        runStatus === "waiting"
+      ) {
+        keepRoots.add(root);
+      }
+    }
+    for (const r of rows) {
+      if (r.role !== "assistant" || !r.runId) continue;
+      const root = rootOf.get(r.runId);
+      if (!root || keepRoots.has(root)) continue;
+      const turnStatus = turnsByRun.get(r.runId)?.status;
+      const runStatus = rootRuns.get(root);
+      if (turnStatus === "stopped" || turnStatus === "failed" || runStatus === "stopped" || runStatus === "failed")
+        continue;
+      if (hasPendingSecretRequest(r.parts as MessagePart[])) keepRoots.add(root);
+    }
+
+    return new Set(heartbeatRuns.filter((id) => !keepRoots.has(rootOf.get(id)!)));
   }
 
   /** The request that this turn answers. An email Run answers its email, and a chat turn never does. */
