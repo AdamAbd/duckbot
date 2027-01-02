@@ -92,6 +92,7 @@ pub fn run() {
             commands::bridge_folders_list,
             commands::bridge_folders_add,
             commands::bridge_folders_remove,
+            commands::bridge_folders_answer,
             commands::bridge_sessions_list,
             commands::bridge_sessions_stop_all,
         ])

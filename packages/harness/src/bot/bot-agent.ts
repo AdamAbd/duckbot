@@ -1272,6 +1272,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             JSON.stringify(input.live.args))
       ) {
         this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+        this.answerWaitingMessages(active);
         return;
       }
     }
@@ -1512,16 +1513,20 @@ export class BotAgent extends Agent<HarnessEnv> {
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
-    if (result.status === "done" && active.origin !== "email" && this.hasWaitingMessages(active.threadId)) {
-      // Steer messages that arrived after the last Model call start one follow-up turn.
-      this.startTurn({
-        threadId: active.threadId,
-        runId: `run_${crypto.randomUUID()}`,
-        origin: "user",
-        originConnectionId: active.originConnectionId,
-        parentRunId: active.runId,
-      });
-    }
+    if (result.status === "done" || live) this.answerWaitingMessages(active);
+  }
+
+  /** Steer messages that arrived after the last Model call start one follow-up turn. */
+  private answerWaitingMessages(active: ActiveTurn): void {
+    if (active.origin === "email" || !this.hasWaitingMessages(active.threadId)) return;
+    this.startTurn({
+      threadId: active.threadId,
+      runId: `run_${crypto.randomUUID()}`,
+      origin: "user",
+      originConnectionId: active.originConnectionId,
+      // A Live Call action has no Model that can answer. The chat Model answers in its own Run.
+      ...(this.isLiveTurn(active.runId) ? {} : { parentRunId: active.runId }),
+    });
   }
 
   /** The files of a Group or a Channel belong to it, so each of its Bots reads the same file. */
@@ -1693,7 +1698,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private takeSteer(active: ActiveTurn): Array<{ id: string; text: string }> {
-    if (active.origin === "email") return [];
+    if (active.origin === "email" || this.isLiveTurn(active.runId)) return [];
     const rows = this.db
       .select()
       .from(schema.messages)

@@ -30,13 +30,14 @@ export const BridgeCloseCode = {
   unsupportedProtocol: 4426,
 } as const;
 
-export const BRIDGE_COMMANDS = [
+const VERSION_ONE_COMMANDS = [
   "agents.detect",
   "session.start",
   "session.input",
   "session.cancel",
   "projects.list",
 ] as const;
+export const BRIDGE_COMMANDS = [...VERSION_ONE_COMMANDS, "folders.remove", "folders.request"] as const;
 /** Reserved names have no executable payload schema until their feature ships. */
 export const BridgeReservedCommand = z.enum([
   "view.start",
@@ -44,8 +45,6 @@ export const BridgeReservedCommand = z.enum([
   "view.end",
   "trust.revoke",
   "desktop.wake",
-  "folders.request",
-  "folders.remove",
   "agents.install",
   "agents.update",
   "agents.signIn",
@@ -61,6 +60,8 @@ export const BRIDGE_COMMAND_DEADLINE_MS: Record<BridgeCommandName, number> = {
   "session.input": 10_000,
   "session.cancel": 5_000,
   "projects.list": 10_000,
+  "folders.remove": 10_000,
+  "folders.request": 10_000,
 };
 
 export const BridgeErrorCode = z.enum([
@@ -152,10 +153,19 @@ export const AgentsDetectPayload = z.object({});
 export const AgentsDetectResult = z.object({ agents: z.array(DetectedAgent) });
 export type AgentsDetectResult = z.infer<typeof AgentsDetectResult>;
 
-export const AllowedFolder = z.object({ path: z.string().min(1).max(1024), name: z.string().min(1).max(200) });
+export const AllowedFolder = z.object({
+  inheritedFrom: z.string().max(1024).optional(),
+  path: z.string().min(1).max(1024),
+  name: z.string().min(1).max(200),
+});
 export type AllowedFolder = z.infer<typeof AllowedFolder>;
 export const ProjectsListPayload = z.object({});
-export const ProjectsListResult = z.object({ folders: z.array(AllowedFolder), updatedAt: EpochMs });
+export const ProjectsListResult = z.object({
+  canRemove: z.boolean().optional(),
+  canRequest: z.boolean().optional(),
+  folders: z.array(AllowedFolder),
+  updatedAt: EpochMs,
+});
 export type ProjectsListResult = z.infer<typeof ProjectsListResult>;
 
 export const RunBudget = z.object({
@@ -223,18 +233,32 @@ export type SessionCancelPayload = z.infer<typeof SessionCancelPayload>;
 export const SessionCancelResult = z.object({ stopped: z.array(BridgeRunId) });
 export type SessionCancelResult = z.infer<typeof SessionCancelResult>;
 
+export const FolderRequest = z.object({
+  id: z.uuid(),
+  path: AllowedFolder.shape.path,
+  surface: z.enum(["web", "mobile", "desktop"]),
+  createdAt: EpochMs,
+});
+export type FolderRequest = z.infer<typeof FolderRequest>;
 export const BridgeCommandPayloads = {
+  "folders.request": z.union([
+    FolderRequest.extend({ action: z.literal("show"), desktopId: DesktopId }).strict(),
+    z.object({ action: z.enum(["cancel", "commit"]), desktopId: DesktopId, id: z.uuid() }).strict(),
+  ]),
   "agents.detect": AgentsDetectPayload,
   "session.start": SessionStartPayload,
   "session.input": SessionInputPayload,
   "session.cancel": SessionCancelPayload,
+  "folders.remove": z.object({ path: AllowedFolder.shape.path }).strict(),
   "projects.list": ProjectsListPayload,
 } as const;
 export const BridgeCommandResults = {
+  "folders.request": ProjectsListResult,
   "agents.detect": AgentsDetectResult,
   "session.start": SessionStartResult,
   "session.input": SessionInputResult,
   "session.cancel": SessionCancelResult,
+  "folders.remove": ProjectsListResult,
   "projects.list": ProjectsListResult,
 } as const;
 export type BridgeCommandPayload<N extends BridgeCommandName> = z.input<(typeof BridgeCommandPayloads)[N]>;
@@ -310,6 +334,7 @@ export const FoldersChangedPayload = ProjectsListResult;
 export const SessionsStoppedPayload = z.object({ runIds: z.array(BridgeRunId), by: z.literal("tray") });
 
 export const BridgeEventPayloads = {
+  "folders.answer": z.object({ id: z.uuid(), allow: z.boolean() }).strict(),
   "session.event": SessionEventPayload,
   "session.permission": SessionPermissionPayload,
   "session.done": SessionDonePayload,
@@ -330,7 +355,7 @@ const commandFields = {
   deadlineMs: z.number().int(),
 };
 export const BridgeCommandFrame = z.discriminatedUnion("v", [
-  z.object({ ...commandFields, v: z.literal(1), name: BridgeCommandName }),
+  z.object({ ...commandFields, v: z.literal(1), name: z.enum(VERSION_ONE_COMMANDS) }),
   z.object({ ...commandFields, v: z.literal(2), name: z.union([BridgeCommandName, BridgeReservedCommand]) }),
 ]);
 export type BridgeCommandFrame = z.infer<typeof BridgeCommandFrame>;

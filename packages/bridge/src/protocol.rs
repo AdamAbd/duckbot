@@ -16,9 +16,9 @@ pub fn negotiate(versions: &[u32]) -> Option<u32> {
 }
 
 /// Reserved for v2. No payload can reach a handler until the feature ships.
-pub const RESERVED_V2: [&str; 10] = [
+pub const RESERVED_V2: [&str; 8] = [
     "view.start", "view.control", "view.end", "trust.revoke", "desktop.wake",
-    "folders.request", "folders.remove", "agents.install", "agents.update", "agents.signIn",
+    "agents.install", "agents.update", "agents.signIn",
 ];
 
 pub fn refused_command(version: u32, name: &str) -> BridgeError {
@@ -61,15 +61,19 @@ pub enum RelayCommand {
     SessionInput,
     SessionCancel,
     ProjectsList,
+    FoldersRemove,
+    FoldersRequest,
 }
 
 impl RelayCommand {
-    pub const ALL: [RelayCommand; 5] = [
+    pub const ALL: [RelayCommand; 7] = [
         RelayCommand::AgentsDetect,
         RelayCommand::SessionStart,
         RelayCommand::SessionInput,
         RelayCommand::SessionCancel,
         RelayCommand::ProjectsList,
+        RelayCommand::FoldersRemove,
+        RelayCommand::FoldersRequest,
     ];
 
     pub fn name(self) -> &'static str {
@@ -78,6 +82,8 @@ impl RelayCommand {
             RelayCommand::SessionStart => "session.start",
             RelayCommand::SessionInput => "session.input",
             RelayCommand::SessionCancel => "session.cancel",
+            RelayCommand::FoldersRequest => "folders.request",
+            RelayCommand::FoldersRemove => "folders.remove",
             RelayCommand::ProjectsList => "projects.list",
         }
     }
@@ -585,7 +591,7 @@ mod tests {
     fn allowlist_round_trips_and_rejects_unknown() {
         assert_eq!(
             RelayCommand::ALL.map(RelayCommand::name),
-            ["agents.detect", "session.start", "session.input", "session.cancel", "projects.list"]
+            ["agents.detect", "session.start", "session.input", "session.cancel", "projects.list", "folders.remove", "folders.request"]
         );
         for c in RelayCommand::ALL {
             assert_eq!(RelayCommand::parse(c.name()), Some(c));

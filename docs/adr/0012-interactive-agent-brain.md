@@ -70,3 +70,10 @@ Model mode uses the Duck Bot BYOK loop.
 - Review changes before a manual fast-forward merge. Duck Bot never merges automatically.
 - Each Bot can override the relative folder for each Sandbox.
 - Set CODEX_API_KEY or OPENAI_API_KEY in the Sandbox. Check agents again after a change.
+
+## 2 January 2027 — Desktop folder requests
+
+A User can request a folder from any Surface. Only the paired Desktop can extend its local allowlist.
+A Bot, a web session and a phone cannot give permission. The User must select `Allow` on that Desktop.
+A subfolder needs no new permission if Desktop verifies that access already applies.
+Each request expires after 24 hours. To change a folder, remove it and request another folder.

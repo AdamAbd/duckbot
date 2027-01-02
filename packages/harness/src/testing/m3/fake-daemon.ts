@@ -339,8 +339,18 @@ export class FakeDaemon {
     switch (name) {
       case "agents.detect":
         return { agents: this.agents };
+      case "folders.request":
+        return { canRequest: true, canRemove: true, folders: this.folders, updatedAt: this.foldersUpdatedAt };
+      case "folders.remove":
+        this.setFolders(this.folders.filter((f) => f.path !== p.path));
+        return { canRemove: true, folders: this.folders, updatedAt: this.foldersUpdatedAt };
       case "projects.list":
-        return { folders: this.folders, updatedAt: this.foldersUpdatedAt };
+        return {
+          canRequest: this.o.protocol === 2,
+          canRemove: this.o.protocol === 2,
+          folders: this.folders,
+          updatedAt: this.foldersUpdatedAt,
+        };
       case "session.start":
         return this.start(p);
       case "session.input": {

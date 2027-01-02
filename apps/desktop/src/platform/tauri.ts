@@ -26,6 +26,7 @@ export function createTauriBridge(): DesktopBridge {
     listFolders: () => invoke<BridgeAllowedFolder[]>(COMMANDS.bridgeFoldersList),
     addFolder: () => invoke<BridgeAllowedFolder | null>(COMMANDS.bridgeFoldersAdd),
     removeFolder: (id) => invoke<boolean>(COMMANDS.bridgeFoldersRemove, { id }),
+    answerFolder: (desktopId, id, allow) => invoke<void>(COMMANDS.bridgeFoldersAnswer, { desktopId, id, allow }),
     listSessions: () => invoke<BridgeSession[]>(COMMANDS.bridgeSessionsList),
     stopAll: () => invoke<BridgePauseAllResult>(COMMANDS.bridgeSessionsStopAll),
     onStatus: (handler) => listen<BridgeStatus>(EVENTS.bridgeStatus, (event) => handler(event.payload)),

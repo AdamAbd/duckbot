@@ -2659,6 +2659,16 @@ export function useConfirmPairing() {
   });
 }
 
+export function useDesktopFolder(desktopId: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"desktopFolder">) => api.desktopFolder(desktopId, body),
+    networkMode: "always",
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
 export function useRevokeDesktop() {
   const api = useApiClient();
   const qc = useQueryClient();

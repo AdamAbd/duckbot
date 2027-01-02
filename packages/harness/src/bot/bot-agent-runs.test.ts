@@ -865,6 +865,26 @@ describe("Live Call (#493)", () => {
     expect(usage.runs).toEqual([{ botId: "bot_1", runs: 1, day, runsPerDay: 50 }]);
     expect(usage.rows).toMatchObject([{ vendor: "openai", runs: 1 }]);
   });
+  it.each(["done", "stopped"])("answers a chat message sent during a Live Call action that is %s", async (end) => {
+    const t = setup();
+    const bot = t.boot();
+    const action = { id: "call_busy", name: "slow_step", args: { seconds: end === "done" ? 1 : 10 } };
+    await bot.liveAction(action);
+    await vi.waitFor(async () => expect((await bot.listTurns())[0]?.steps.length).toBe(1));
+    send(bot, "run_phone", "main", "Hello from the phone");
+    if (end === "stopped") await bot.liveAction({ id: action.id, stop: true });
+    await vi.waitFor(
+      async () => {
+        const last = (await bot.listMessages()).at(-1)!;
+        expect(last.role).toBe("assistant");
+        expect(messageText(last)).toContain("Hello from the phone");
+      },
+      { timeout: 5000 },
+    );
+    const { result } = await bot.liveAction({ id: action.id });
+    expect(result).not.toContain("Hello from the phone");
+    if (end === "stopped") expect(result).toContain("stopped");
+  });
   it("keeps speaker lines together in separate chat messages", async () => {
     const bot = setup().boot();
     const first = "You: " + "word ".repeat(5000).trim();

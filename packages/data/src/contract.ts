@@ -22,6 +22,7 @@ import {
   ConversationSummary,
   DataDownload,
   DesktopView,
+  DesktopFolderAction,
   PairingPollResponse,
   PairingStartRequest,
   PairingStartResponse,
@@ -1936,6 +1937,13 @@ export const API = {
     body: undefined,
     response: DesktopView,
     summary: "Run `agents.detect` on the Desktop now (install and sign-in state only, never tokens).",
+  }),
+  desktopFolder: route({
+    method: "PATCH",
+    path: "/api/desktops/:desktopId",
+    body: DesktopFolderAction,
+    response: Ok,
+    summary: "Change folder access on a paired Desktop.",
   }),
   revokeDesktop: route({
     method: "DELETE",
