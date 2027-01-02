@@ -43,6 +43,7 @@ Settings → Computers has two groups: `Desktops` and `Cloud computers`.
 - The npm package and the command use the name `duckbot`. The owner must approve the first release.
 - The installer runs in Node.js without the Bridge. Help shows each group only when it has commands.
 - The launcher selects an optional package by operating system and processor. Linux x64 comes first.
+- On a server without a screen, the yes for an installation and the vendor sign-in happen in a terminal on that server, for example through SSH. Duck Bot shows the command and the owner runs it there.
 - An administrator must create a separate system account for Runs. The account for Runs cannot read the device key.
 
 ### Items in use

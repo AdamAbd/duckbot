@@ -32,6 +32,10 @@ Read [Decisions](#decisions) and [Delivery sequence](#delivery-sequence) first. 
 - OD-8.3, option B. M11 supplies Vault master key recovery only. It cannot rotate the master key.
 - M9 to M11 and M38 use the npm package `duckbot`.
 - If a Vectorize permission is missing, `deploy` must name the permission and stop before it makes a change.
+- On a self-hosted server, the owner signs in with an email address and a password. The owner creates them in `/setup`. This works without an OAuth app.
+- After a lost password, `npx duckbot code` gives a new code. The command needs access to the Cloudflare account. With the code, the owner sets a new password.
+- The recovery key opens only Vault. It is not a sign-in. It has 256 random bits and shows in groups of characters.
+- Duck Bot makes a backup each night and before each update, and keeps the last 7. The backups are in a separate R2 bucket in the Cloudflare account of the owner. The Bots pause for a short time during a backup. If the account is lost, the backups are lost too.
 
 ### Open decisions
 
