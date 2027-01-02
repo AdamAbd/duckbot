@@ -147,6 +147,9 @@ export default defineConfig(({ mode }) => {
         // cf provisions KV per Worker. Keep the original R2 binding on upgrades.
         KV: bindings.kv(),
         R2: legacy ? bindings.r2() : bindings.r2({ name: `${worker}-r2` }),
+        ...(!isProduction && local("OWNER_SETUP") === "pending" && !legacy
+          ? { BACKUPS: bindings.r2({ name: name + "-backups" }), INSTALLATION_ID: bindings.text(name) }
+          : {}),
         BotAgent: bindings.durableObject({ worker, exportName: "BotAgent" }),
         UserHub: bindings.durableObject({ worker, exportName: "UserHub" }),
         DesktopRelay: bindings.durableObject({ worker, exportName: "DesktopRelay" }),

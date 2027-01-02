@@ -103,7 +103,7 @@ function cloud(home: string) {
     const create = (key: string, row: Row) => {
       const identities: Record<string, string> = {
         "d1/database": "database",
-        "r2/buckets": "bucket",
+        "r2/buckets": String(row.name).includes("-backups-") ? "backups" : "bucket",
         "storage/kv/namespaces": "kv",
         "vectorize/v2/indexes": "index",
         "workers/scripts": "worker",
@@ -169,6 +169,17 @@ function cloud(home: string) {
         unsafe.push("open worker");
       if (metadata.bindings.find((binding: Row) => binding.name === "DB")?.database_id !== uuid)
         unsafe.push("D1 binding");
+      const files = metadata.bindings.find((binding: Row) => binding.name === "R2");
+      const backup = metadata.bindings.find((binding: Row) => binding.name === "BACKUPS");
+      if (
+        !backup ||
+        backup.bucket_name === files.bucket_name ||
+        !record?.resourceIds.backups ||
+        !metadata.bindings.some(
+          (binding: Row) => binding.name === "INSTALLATION_ID" && binding.text === record.installationId,
+        )
+      )
+        unsafe.push("backup");
       const script = path.split("/")[2];
       stop("before workers/scripts");
       bindings = metadata.bindings.map((b: Row) => {
@@ -278,6 +289,7 @@ it.for([
     "d1/database",
     "import",
     "storage/kv/namespaces",
+    "r2/buckets",
     "r2/buckets",
     "vectorize/v2/indexes",
     "workers/scripts",

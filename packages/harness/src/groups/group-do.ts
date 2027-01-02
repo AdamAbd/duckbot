@@ -1,3 +1,4 @@
+import { backupPage, gateBackup, pause, resume, type Lease } from "../account/backup";
 import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
@@ -283,8 +284,22 @@ export class GroupDO extends Agent<HarnessEnv> {
     this.destroyed = true;
     await this.destroy();
   }
+  override async alarm() {
+    await super.alarm();
+  }
+
+  async pauseBackup(lease: Lease) {
+    pause(this.ctx.storage, lease, await this.ctx.storage.getAlarm());
+  }
+  async readBackup(id: string, cursor?: string) {
+    return backupPage(this.ctx.storage, id, cursor);
+  }
+  async resumeBackup(id: string) {
+    resume(this.ctx.storage, id);
+  }
 }
 
+gateBackup(GroupDO.prototype);
 guardEvents(
   "GroupDO",
   GroupDO.prototype,
