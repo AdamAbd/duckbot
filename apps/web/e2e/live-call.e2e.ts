@@ -1,6 +1,5 @@
-import { liveCall } from "./live-call";
+import { liveCall, prepareLiveCall } from "./live-call";
 import { createApiClient, type ApiClient } from "@duckbot/data";
-import { ECHO_MODEL_ID, MODEL_KEY_BINDINGS } from "@duckbot/domain";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
@@ -51,21 +50,7 @@ beforeAll(async () => {
       return response;
     },
   });
-  await api.signUpEmail({ name: "Alex Adams", email, password });
-  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" } as const;
-  await api.setModelSlots({ main: echo, background: echo, backup: null });
-  await api.saveSecret({
-    name: "OPENAI_API_KEY",
-    kind: "model-key",
-    vendor: "openai",
-    binding: MODEL_KEY_BINDINGS.openai,
-    value: KEY,
-  });
-  await api.updateVendor("openai", {
-    models: ["gpt-5-mini", "whisper-1", "gpt-4o-transcribe"].map((id) => ({ id, enabled: true })),
-  });
-  await api.applyOnboarding({ action: "skip" });
-
+  await prepareLiveCall(api, email, password, KEY);
   b.open(`${servers.webUrl}/sign-in`);
   b.waitText("Sign in to Duck Bot", 90_000);
   b.fill("input[type=email]", email);

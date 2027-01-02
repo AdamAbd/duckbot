@@ -1,7 +1,22 @@
+import { ECHO_MODEL_ID, MODEL_KEY_BINDINGS } from "@duckbot/domain";
 import { mkdirSync } from "node:fs";
 import type { ApiClient } from "@duckbot/data";
 import { expect } from "vite-plus/test";
 import type { Browser } from "./f1-browser";
+
+export async function prepareLiveCall(api: ApiClient, email: string, password: string, key: string) {
+  await api.signUpEmail({ name: "Alex Adams", email, password });
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" } as const;
+  await api.setModelSlots({ main: echo, background: echo, backup: null });
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    value: key,
+  });
+  await api.applyOnboarding({ action: "skip" });
+}
 
 /** Both Surfaces run the installed WebRTC adapter. Only the peer and vendor endpoints are fake. */
 export async function liveCall(
