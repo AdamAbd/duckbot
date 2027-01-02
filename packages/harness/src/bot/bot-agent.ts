@@ -191,6 +191,7 @@ import {
 } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
+import { canSearchChat, ChatSearchStore, chatSearchTools } from "../turn/chat-search";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import {
   answerSecretRequest,
@@ -471,6 +472,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.repairExpired();
       this.continueAnswered();
       void this.sendSavedAnswers();
+      this.chatSearch().ensureEmptyMarkedDone();
+      if (!this.accountStopped && this.chatSearch().needsWork()) void this.scheduleChatIndex();
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
@@ -512,6 +515,36 @@ export class BotAgent extends Agent<HarnessEnv> {
       }
     }
     return this.memoryIndex;
+  }
+
+  /** Full-text search index over earlier messages of this Bot (#504). */
+  private chatSearch(): ChatSearchStore {
+    return new ChatSearchStore(this.ctx.storage);
+  }
+
+  private chatRedact(ledger?: SecretLedger): (text: string) => string {
+    return (text) => redactLikelySecrets(redactSecrets(ledger ? ledger.redact(text) : text, this.vaultValues));
+  }
+
+  /** `runningId` is the alarm that runs now. The Agents SDK keeps its row until the callback ends. */
+  private async scheduleChatIndex(runningId?: string): Promise<void> {
+    if (this.deletion || this.accountStopped) return;
+    if (typeof this.listSchedules !== "function" || typeof this.schedule !== "function") return;
+    const alarms = await this.listSchedules().catch(() => []);
+    if (alarms.some((a) => a.callback === "indexChatMessages" && a.id !== runningId)) return;
+    await this.schedule(1, "indexChatMessages", {}).catch(() => undefined);
+  }
+
+  /** Scheduled background batch backfill for `messages_fts` (#504). */
+  async indexChatMessages(_payload?: unknown, alarm?: { id: string }): Promise<void> {
+    if (this.deletion || this.accountStopped) return;
+    await this.track(
+      this.keepAliveWhile(async () => {
+        await this.refreshVaultRedaction();
+        const { done, hasMoreDirty } = this.chatSearch().indexNextBatch({ redact: this.chatRedact() });
+        if (!done || hasMoreDirty) await this.scheduleChatIndex(alarm?.id);
+      }),
+    );
   }
 
   /** Long-term Memory, Profile, Activity Log, Changelog. Writes are scrubbed for Secrets. */
@@ -1290,6 +1323,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     const hub = await this.hub();
     await this.refreshVaultRedaction();
     const skillGuard = new SkillGuard(this.env.DB, input.resume?.skillPins);
+    const surface = this.surfaceOf(active.runId);
+    let visibleMessages: { minSeq?: number; ids: ReadonlySet<string> } | null = null;
     const tools = (
       await this.buildTools(settings, background, active.ledger, {
         skillGuard,
@@ -1306,6 +1341,15 @@ export class BotAgent extends Agent<HarnessEnv> {
                 .rowsForRun(input.parentRunId)
                 .map((a) => a.toolName)
             : [],
+        ...(canSearchChat(active.origin, surface?.kind)
+          ? {
+              chatSearch: {
+                threadId: active.threadId,
+                excludeFromSeq: () => visibleMessages?.minSeq,
+                excludeMessageIds: () => visibleMessages?.ids,
+              },
+            }
+          : {}),
       })
     ).filter(
       (t) =>
@@ -1329,7 +1373,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
-    const surface = this.surfaceOf(active.runId);
     // Context isolation: Heartbeats run with only system prompt, Memory, and the Heartbeat prompt.
     const history: ReturnType<BotAgent["history"]> =
       isHeartbeat && !input.resume
@@ -1446,6 +1489,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       {
         models: models as [TurnModel, ...TurnModel[]],
         history,
+        onVisibleMessages: (v) => {
+          visibleMessages = v;
+        },
         ...(filesOf
           ? {
               redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
@@ -2903,7 +2949,15 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     background: boolean,
     ledger: SecretLedger | undefined,
-    options: { accounts: AppAccountPort; skillGuard: SkillGuard } & Pick<AppToolsOptions, "onSignInExpired"> &
+    options: {
+      accounts: AppAccountPort;
+      skillGuard: SkillGuard;
+      chatSearch?: {
+        threadId: string;
+        excludeFromSeq: () => number | undefined;
+        excludeMessageIds: () => ReadonlySet<string> | undefined;
+      };
+    } & Pick<AppToolsOptions, "onSignInExpired"> &
       Pick<McpToolsOptions, "resumedTools" | "onMcpProblem">,
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
@@ -2912,6 +2966,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     const tools: HarnessTool[] = [
       requestSecretTool(port),
       ...memoryTools(this.memory(ledger ? ledger.redact.bind(ledger) : undefined)),
+      ...(options.chatSearch
+        ? chatSearchTools({
+            store: this.chatSearch(),
+            threadId: options.chatSearch.threadId,
+            redact: this.chatRedact(ledger),
+            excludeFromSeq: options.chatSearch.excludeFromSeq,
+            excludeMessageIds: options.chatSearch.excludeMessageIds,
+            onIncompleteIndex: () => void this.scheduleChatIndex(),
+          })
+        : []),
       ...proactivityTools(engine, {
         background,
         accounts: options.accounts && {
@@ -3261,7 +3325,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     resumedRunId?: string,
     context: string | null = null,
     activeRunId?: string,
-  ): Array<HistoryMessage> {
+  ): Array<HistoryMessage & { id?: string; seq?: number }> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })
@@ -3287,6 +3351,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const rawRows = this.db
       .select({
         id: schema.messages.id,
+        seq: schema.messages.seq,
         role: schema.messages.role,
         parts: schema.messages.parts,
         runId: schema.messages.runId,
@@ -3308,6 +3373,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       const omitTools = r.role === "assistant" && r.runId !== null && omitToolsFor.has(r.runId);
       if (!emailOf(parts) || isOwn(r.runId)) {
         return {
+          id: r.id,
+          seq: r.seq,
           role: r.role,
           parts,
           reactions: reactions.get(r.id),
@@ -3315,6 +3382,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         };
       }
       return {
+        id: r.id,
+        seq: r.seq,
         role: r.role,
         parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
         ...(omitTools ? { omitTools: true } : {}),
@@ -6021,5 +6090,6 @@ guardEvents(
     "heartbeat",
     "dream",
     "expireLeases",
+    "indexChatMessages",
   ],
 );

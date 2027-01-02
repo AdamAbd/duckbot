@@ -35,6 +35,8 @@ export async function backupPage(storage: DurableObjectStorage, id: string, curs
     .map((r) => r.name)
     .filter(
       (name) =>
+        name !== "messages_fts" &&
+        !name.startsWith("messages_fts_") &&
         ![
           "push_subscriptions",
           "mcp_sign_ins",

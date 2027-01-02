@@ -77,5 +77,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0018_reported_at",
     "sql": "CREATE INDEX reported_at_idx ON reported_items (reported_at);\n"
+  },
+  {
+    "tag": "0019_chat_search_fts",
+    "sql": "CREATE VIRTUAL TABLE messages_fts USING fts5(\n\tcontent,\n\tthread_id UNINDEXED,\n\tmessage_id UNINDEXED,\n\ttokenize = 'unicode61 remove_diacritics 2'\n);\n--> statement-breakpoint\nCREATE TABLE messages_fts_state (\n\tid INTEGER PRIMARY KEY CHECK (id = 1),\n\tlast_rowid INTEGER NOT NULL DEFAULT 0,\n\tdone INTEGER NOT NULL DEFAULT 0\n);\n--> statement-breakpoint\nCREATE TABLE messages_fts_dirty (\n\tmsg_rowid INTEGER PRIMARY KEY\n);\n--> statement-breakpoint\nCREATE TRIGGER messages_fts_ai AFTER INSERT ON messages\nBEGIN\n\tINSERT OR IGNORE INTO messages_fts_dirty(msg_rowid) VALUES (NEW.rowid);\nEND;\n--> statement-breakpoint\nCREATE TRIGGER messages_fts_au AFTER UPDATE OF parts, delivery, role, thread_id ON messages\nBEGIN\n\tDELETE FROM messages_fts WHERE rowid = OLD.rowid;\n\tINSERT OR IGNORE INTO messages_fts_dirty(msg_rowid) VALUES (NEW.rowid);\nEND;\n--> statement-breakpoint\nCREATE TRIGGER messages_fts_ad AFTER DELETE ON messages\nBEGIN\n\tDELETE FROM messages_fts WHERE rowid = OLD.rowid;\n\tDELETE FROM messages_fts_dirty WHERE msg_rowid = OLD.rowid;\nEND;\n"
   }
 ];

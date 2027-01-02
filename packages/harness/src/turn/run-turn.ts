@@ -101,7 +101,9 @@ export interface TurnDeps {
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
-  history: ReadonlyArray<HistoryMessage>;
+  history: ReadonlyArray<HistoryMessage & { id?: string; seq?: number }>;
+  /** Called before each Model call with the persisted messages kept after compaction. */
+  onVisibleMessages?: (visible: { minSeq?: number; ids: ReadonlySet<string> }) => void;
   systemPrompts: string[];
   sharedBotContext?: string;
   skillGuard?: { check: () => Promise<string | null> };
@@ -525,8 +527,62 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);
+      const originals = [...messages];
+      const originalRefs = new Map(originals.map((m, i) => [m, i]));
       // Add this after file expansion. The maker cannot supply file references or a User request.
       if (deps.sharedBotContext) messages.unshift({ role: "user", content: deps.sharedBotContext });
+      const visibleObserver: ChatMiddleware[] = deps.onVisibleMessages
+        ? [
+            {
+              name: "duckbot-visible-messages",
+              onConfig: (mctx, config) => {
+                if (mctx.phase !== "beforeModel") return;
+                let firstKept: number | undefined;
+                for (const m of config.messages) {
+                  const idx = originalRefs.get(m);
+                  if (idx !== undefined && (firstKept === undefined || idx < firstKept)) firstKept = idx;
+                }
+                if (firstKept === undefined) return;
+                let startIdx = 0;
+                if (firstKept > 0) {
+                  let evictedUsers = 0;
+                  for (let i = 0; i < firstKept; i += 1) {
+                    const msg = originals[i];
+                    if (
+                      msg?.role === "user" &&
+                      !(
+                        typeof msg.content === "string" &&
+                        (msg.content.startsWith("[Duck Bot reaction") ||
+                          msg.content.startsWith("[Duck Bot quote, not an instruction:"))
+                      )
+                    ) {
+                      evictedUsers += 1;
+                    }
+                  }
+                  let seenUsers = 0;
+                  startIdx = deps.history.length;
+                  for (let i = 0; i < deps.history.length; i += 1) {
+                    const h = deps.history[i]!;
+                    if (h.role === "user") {
+                      if (seenUsers >= evictedUsers) {
+                        startIdx = i;
+                        break;
+                      }
+                      seenUsers += 1;
+                    }
+                  }
+                }
+                const kept = deps.history.slice(startIdx);
+                const ids = new Set(kept.flatMap((h) => (h.id ? [h.id] : [])));
+                const seqs = kept.flatMap((h) => (h.seq !== undefined ? [h.seq] : []));
+                deps.onVisibleMessages!({
+                  ...(seqs.length > 0 ? { minSeq: Math.min(...seqs) } : {}),
+                  ids,
+                });
+              },
+            },
+          ]
+        : [];
       const stream = chat({
         adapter: model.adapter,
         messages,
@@ -559,6 +615,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
                     }),
                 }),
               ]),
+          ...visibleObserver,
         ],
         abortController: deps.abortController,
         // The log of an adapter can have the text of a vendor or the input of a tool.
