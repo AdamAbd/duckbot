@@ -112,18 +112,39 @@ it("shows the new repository of a Skill that moved, also after an API rate limit
   const { review } = await buildSkillReview(
     { source: "github", repo: "acme/skills", path: "demo" },
     {
-      fetch: async (url) => {
+      fetch: async (url, init) => {
         if ((url as string).startsWith("https://api.github.com/")) return new Response(null, { status: 429 });
         if (url === "https://github.com/acme/skills")
           return new Response(null, { status: 301, headers: { location: "https://github.com/newowner/skills" } });
-        if ((url as string).startsWith("https://codeload.github.com/newowner/"))
+        if ((url as string).startsWith("https://codeload.github.com/newowner/")) {
+          // A Worker throws on "error" before it sends the request.
+          expect(init?.redirect).toBe("manual");
           return new Response(new Uint8Array([...zip, ...strToU8(sha)]));
+        }
         expect(url).toBe(`https://raw.githubusercontent.com/newowner/skills/${sha}/demo/SKILL.md`);
         return new Response("Test");
       },
     },
   );
   expect(review.repo).toBe("newowner/skills");
+});
+
+it("never follows a redirect from the archive address", async () => {
+  const calls: string[] = [];
+  await expect(
+    buildSkillReview(
+      { source: "github", repo: "acme/skills", path: "demo" },
+      {
+        fetch: async (url) => {
+          calls.push(url as string);
+          if ((url as string).startsWith("https://api.github.com/")) return new Response(null, { status: 429 });
+          if (url === "https://github.com/acme/skills") return new Response(null);
+          return new Response(null, { status: 302, headers: { location: "https://example.com/archive.zip" } });
+        },
+      },
+    ),
+  ).rejects.toThrow("GitHub limited requests");
+  expect(calls.at(-1)).toBe("https://codeload.github.com/acme/skills/zip/HEAD");
 });
 
 it("lists root and nested Skills without reading files and reviews only the selected Skill", async () => {
