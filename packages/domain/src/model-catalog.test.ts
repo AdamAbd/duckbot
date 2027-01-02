@@ -497,6 +497,20 @@ describe("Token limits and release dates", () => {
       }),
     ).toBe(65_536);
 
+    // When both catalog and live list give a limit, the smaller one wins (e.g., a gateway with a smaller window)
+    expect(
+      modelMaxInput(ref("openrouter", "anthropic/claude-opus-5.6"), MODEL_CATALOG, {
+        contextWindow: 200_000,
+        maxOutput: 64_000,
+      }),
+    ).toBe(136_000);
+    expect(
+      modelMaxInput(ref("vercel-ai-gateway", "openai/gpt-4o"), MODEL_CATALOG, {
+        contextWindow: 200_000,
+        maxOutput: 16_384,
+      }),
+    ).toBe(111_616);
+
     // Custom providers and unknown Models return null
     expect(modelMaxInput(ref("openai-compatible", "custom_abcdefghijklmnop/gpt-5.4"))).toBeNull();
     expect(modelMaxInput(ref("openai-compatible", "gpt-5.4"))).toBeNull();

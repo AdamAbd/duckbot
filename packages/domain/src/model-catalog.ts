@@ -652,14 +652,18 @@ function computeMaxInput(limits: ModelLimits | null | undefined): number | null 
 
 /**
  * Maximum input tokens of a Model, or `null` when unknown. Uses `maxInput`, or `contextWindow - maxOutput`
- * (never zero or negative). Reads the Model catalog first, then `listed` (the live list of the vendor).
+ * (never zero or negative). Reads the Model catalog and `listed` (the live list of the vendor), and uses the
+ * smaller value when both exist.
  */
 export function modelMaxInput(
   ref: ModelRef,
   catalog: ModelCatalog = MODEL_CATALOG,
   listed?: ModelLimits,
 ): number | null {
-  return computeMaxInput(modelCapabilities(ref, catalog)) ?? computeMaxInput(listed);
+  const fromCatalog = computeMaxInput(modelCapabilities(ref, catalog));
+  const fromListed = computeMaxInput(listed);
+  if (fromCatalog !== null && fromListed !== null) return Math.min(fromCatalog, fromListed);
+  return fromCatalog ?? fromListed;
 }
 
 /**

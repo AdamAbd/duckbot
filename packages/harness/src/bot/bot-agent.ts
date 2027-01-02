@@ -53,6 +53,7 @@ import {
   audioMime,
   MAX_AUDIO_BYTES,
   resolveAdvancedModel,
+  modelMaxInput,
   modelStop,
   speechText,
   type AdvancedSlot,
@@ -191,7 +192,7 @@ import {
 } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
-import { parseCompactionRecord, type CompactionRecord } from "../turn/compact-history";
+import { OVERFLOW_LIMIT_TTL_MS, parseCompactionRecord, type CompactionRecord } from "../turn/compact-history";
 import { canSearchChat, ChatSearchStore, chatSearchTools } from "../turn/chat-search";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import {
@@ -2880,7 +2881,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     const [hub, catalog] = await Promise.all([this.hub(), this.modelCatalog()]);
     const { vendor } = assignment.model;
-    const { baseUrl, effort } = await hub.modelProvider(assignment.model);
+    const { baseUrl, effort, limits } = await hub.modelProvider(assignment.model);
     const endpoint = resolveModelEndpoint(this.env, assignment.model, baseUrl);
     const custom = customModel(assignment.model) !== null && !endpoint.local;
     return {
@@ -2891,6 +2892,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
       stop: modelStop(assignment.model, this.clock.now(), catalog),
+      maxInput: modelMaxInput(assignment.model, catalog, limits),
     };
   }
 
@@ -3359,13 +3361,12 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private loadCompactionRecord(threadId: string, activeModelKey: string | null): CompactionRecord | null {
     const row = this.db
-      .select({ value: schema.settings.value })
+      .select({ value: schema.settings.value, updatedAt: schema.settings.updatedAt })
       .from(schema.settings)
       .where(eq(schema.settings.key, this.compactionKey(threadId)))
       .get();
     const record = parseCompactionRecord(row?.value);
     if (!record) return null;
-    if (record.overflow && record.model && activeModelKey && record.model !== activeModelKey) return null;
 
     const validBoundary = (id: string | null, seq: number | null): boolean => {
       if (id === null || seq === null) return true;
@@ -3379,6 +3380,16 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     if (!validBoundary(record.firstKeptMessageId, record.firstKeptSeq)) return null;
     if (!validBoundary(record.clearedThroughMessageId, record.clearedThroughSeq)) return null;
+
+    if (record.overflow) {
+      const differentModel = Boolean(record.model && activeModelKey && record.model !== activeModelKey);
+      const until = record.overflowUntil ?? (row?.updatedAt ?? 0) + OVERFLOW_LIMIT_TTL_MS;
+      const expired = this.clock.now().getTime() >= until;
+      if (differentModel || expired) {
+        if (record.firstKeptSeq === null && record.clearedThroughSeq === null) return null;
+        return { ...record, overflow: false, overflowUntil: null };
+      }
+    }
     return record;
   }
 

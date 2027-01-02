@@ -1,17 +1,84 @@
-import { CONTEXT_OVERFLOW_CODE, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
+import { DAY_MS } from "@duckbot/domain";
+import { CONTEXT_OVERFLOW_CODE, convertSchemaToJsonSchema, type ChatMiddleware, type ModelMessage } from "@tanstack/ai";
 import type { MessageOrigin } from "./messages";
 
 /**
- * Estimated tokens of the messages in one Model request. The system prompts, the tools, and the answer are not in
- * this number. The estimate can be too low, so the limit stays far below a context window of 200,000 tokens.
+ * Maximum estimated tokens of the complete input (system prompts, tools, and messages) in one Model request.
+ * Large Models keep this cap so cost and quality stay bounded.
  */
 export const MAX_HISTORY_TOKENS = 120_000;
+
+/** Share of a Model's maximum input used as the total input budget (leaves 20% headroom for tokenizer error). */
+export const MODEL_INPUT_RATIO = 0.8;
 
 /** When the chat passes the limit, shorten it to about 60% so later turns keep the same prefix. */
 export const COMPACTION_TARGET_RATIO = 0.6;
 
-/** The size after a Model refused the request, so that a context window of 32,000 tokens also works. */
+/** After an overflow refusal on a known Model, shrink the limit to this share of the failed budget. */
+export const OVERFLOW_RETRY_RATIO = 0.5;
+
+/** The size after an unknown Model refused the request, so that a context window of 32,000 tokens also works. */
 export const RETRY_TOKENS = 20_000;
+
+/** Minimum message budget even when system prompts and tools fill most of the input window. */
+export const MIN_HISTORY_TOKENS = 1_000;
+
+/** How long a lowered overflow limit stays active before the Model returns to its normal limit. */
+export const OVERFLOW_LIMIT_TTL_MS = DAY_MS;
+
+/**
+ * Total input token limit for one Model: the smaller of 120,000 and 80% of `maxInput`.
+ * Returns `MAX_HISTORY_TOKENS` when `maxInput` is unknown (`null` or `undefined`).
+ */
+export function modelInputLimit(maxInput: number | null | undefined): number {
+  if (typeof maxInput !== "number" || !Number.isSafeInteger(maxInput) || maxInput <= 0) {
+    return MAX_HISTORY_TOKENS;
+  }
+  return Math.min(MAX_HISTORY_TOKENS, Math.floor(maxInput * MODEL_INPUT_RATIO));
+}
+
+const toolCharsCache = new WeakMap<object, number>();
+
+function toolChars(tool: unknown): number {
+  if (!tool || typeof tool !== "object") return 0;
+  const cached = toolCharsCache.get(tool);
+  if (cached !== undefined) return cached;
+  const t = tool as { name?: unknown; description?: unknown; inputSchema?: unknown };
+  let chars = 0;
+  if (typeof t.name === "string") chars += t.name.length;
+  if (typeof t.description === "string") chars += t.description.length;
+  if (t.inputSchema !== undefined) {
+    try {
+      const schema = convertSchemaToJsonSchema(t.inputSchema as never);
+      if (schema !== undefined) chars += JSON.stringify(schema).length;
+    } catch {
+      try {
+        chars += JSON.stringify(t.inputSchema).length;
+      } catch {
+        // Unserializable schema: keep name + description only.
+      }
+    }
+  }
+  toolCharsCache.set(tool, chars);
+  return chars;
+}
+
+/** Estimated tokens of the system prompts and tools (names, descriptions, JSON schemas) of one request. */
+export function requestOverheadTokens(
+  systemPrompts: ReadonlyArray<string | { content: string }> | undefined,
+  tools: ReadonlyArray<unknown> | undefined,
+): number {
+  let chars = 0;
+  if (systemPrompts) {
+    for (const prompt of systemPrompts) {
+      chars += typeof prompt === "string" ? prompt.length : prompt.content.length;
+    }
+  }
+  if (tools) {
+    for (const tool of tools) chars += toolChars(tool);
+  }
+  return Math.ceil(chars / 4);
+}
 
 /** Enough for the calls of one turn, so a Bot keeps what it found in its current work. */
 const RECENT_TOOL_RESULTS = 25;
@@ -26,7 +93,12 @@ export function evictionMarker(count: number): string {
 }
 
 export function messageTokens({ content, toolCalls }: ModelMessage): number {
-  let chars = toolCalls?.length ? JSON.stringify(toolCalls).length : 0;
+  let chars = 0;
+  if (toolCalls?.length) {
+    for (const c of toolCalls) {
+      chars += c.id.length + c.function.name.length + c.function.arguments.length + 32;
+    }
+  }
   let files = 0;
   if (typeof content === "string") chars += content.length;
   else
@@ -48,10 +120,12 @@ export interface CompactionRecord {
   v: 1;
   /** Model key (`vendor:model`) that wrote this record, or null. */
   model: string | null;
-  /** Effective token limit for this record (reduced after an overflow refusal). */
+  /** Effective total input token limit for this record (reduced after an overflow refusal). */
   maxTokens: number;
   /** True when `maxTokens` was lowered after a context-overflow refusal. */
   overflow: boolean;
+  /** Epoch ms when a lowered overflow limit expires so the Model returns to its normal limit. */
+  overflowUntil?: number | null;
   /** Persisted `seq` of the first kept message, or null when only tool results were cleared. */
   firstKeptSeq: number | null;
   /** Persisted `id` of the first kept message, used to verify the cut is still intact. */
@@ -86,6 +160,7 @@ export function parseCompactionRecord(value: unknown): CompactionRecord | null {
   if (r.model !== null && !isNonEmptyStr(r.model)) return null;
   if (!isPosInt(r.maxTokens)) return null;
   if (typeof r.overflow !== "boolean") return null;
+  if (r.overflowUntil !== undefined && r.overflowUntil !== null && !isPosInt(r.overflowUntil)) return null;
   if (!isNonNegInt(r.evictedCount)) return null;
 
   const hasEviction = r.firstKeptSeq !== null || r.firstKeptMessageId !== null;
@@ -121,6 +196,7 @@ export function parseCompactionRecord(value: unknown): CompactionRecord | null {
     model: r.model as string | null,
     maxTokens: r.maxTokens,
     overflow: r.overflow,
+    ...(typeof r.overflowUntil === "number" ? { overflowUntil: r.overflowUntil } : {}),
     firstKeptSeq: r.firstKeptSeq as number | null,
     firstKeptMessageId: r.firstKeptMessageId as string | null,
     evictedCount: r.evictedCount,
@@ -143,6 +219,7 @@ interface ActiveCut {
   clearedToolCallIds: Set<string>;
   maxTokens: number;
   overflow: boolean;
+  overflowUntil: number | null;
 }
 
 function sumTokens(messages: readonly ModelMessage[]): number {
@@ -295,8 +372,10 @@ function chooseEvictionCut(
 export interface CompactHistoryOptions {
   /** Pinned first message that always stays (for example the instructions of a copied Bot). */
   pinned?: string | undefined;
-  /** Token limit for the current Model (defaults to `MAX_HISTORY_TOKENS`). */
+  /** Total input token limit for the current Model (defaults to `MAX_HISTORY_TOKENS`). */
   maxTokens?: number | undefined;
+  /** True when `maxTokens` came from a known Model limit; false for unknown Models and custom providers. */
+  knownLimit?: boolean | undefined;
   /** Model key (`vendor:model`) for the current attempt. */
   modelKey?: string | null | undefined;
   /** Persisted message identity parallel to the initial `ModelMessage[]` (excluding `pinned`). */
@@ -311,6 +390,8 @@ export interface CompactHistoryOptions {
   onView?: ((firstSeq: number | undefined) => void) | undefined;
   /** Called only when Duck Bot actually shortens the chat. */
   onCompact: (info: CompactionInfo) => void;
+  /** Clock for overflow TTL checks. */
+  now?: (() => number) | undefined;
 }
 
 /**
@@ -319,10 +400,17 @@ export interface CompactHistoryOptions {
  * the saved chat never changes.
  */
 export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
-  const modelLimit = options.maxTokens ?? MAX_HISTORY_TOKENS;
+  const now = options.now ?? Date.now;
+  const modelLimit = Math.max(MIN_HISTORY_TOKENS, options.maxTokens ?? MAX_HISTORY_TOKENS);
+  const knownLimit = options.knownLimit === true;
   const initial = options.record ?? null;
-  // Only a refusal of this Model makes the limit lower. The limit of an earlier, smaller Model does not stay.
-  const effectiveInitialLimit = initial?.overflow ? Math.min(modelLimit, initial.maxTokens) : modelLimit;
+  const overflowExpired =
+    initial?.overflow === true && typeof initial.overflowUntil === "number" && now() >= initial.overflowUntil;
+  const activeOverflow = initial?.overflow === true && !overflowExpired;
+  // Only an active refusal of this Model makes the limit lower. A smaller Model or expired refusal does not stay.
+  const effectiveInitialLimit = activeOverflow
+    ? Math.max(MIN_HISTORY_TOKENS, Math.min(modelLimit, initial.maxTokens))
+    : modelLimit;
   // The work of the current turn starts after the last User message of the saved chat.
   let currentTurn: number | null = null;
 
@@ -337,7 +425,8 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
     clearedThroughToolCallId: initial?.clearedThroughToolCallId ?? null,
     clearedToolCallIds: new Set(),
     maxTokens: effectiveInitialLimit,
-    overflow: initial?.overflow ?? false,
+    overflow: activeOverflow,
+    overflowUntil: activeOverflow ? (initial?.overflowUntil ?? null) : null,
   };
 
   let overflowRetriedIteration = -1;
@@ -372,22 +461,37 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       view(applied.keptStart);
       const markerMsg =
         active.evictedCount > 0 ? [{ role: "user" as const, content: evictionMarker(active.evictedCount) }] : [];
+      const markerTokens = markerMsg.length ? messageTokens(markerMsg[0]!) : 0;
+      const sizes = kept.map(messageTokens);
+      let keptTokens = 0;
+      for (const s of sizes) keptTokens += s;
       const currentView = [...head, ...markerMsg, ...kept];
-      const before = sumTokens(currentView);
+      const before = headTokens + markerTokens + keptTokens;
+      const overhead = requestOverheadTokens(config.systemPrompts, config.tools);
+      const messageBudget = Math.max(MIN_HISTORY_TOKENS, active.maxTokens - overhead);
 
-      if (!force && before <= active.maxTokens) {
+      if (!force && before <= messageBudget) {
         return applied.changed ? { providerMessages: currentView } : undefined;
       }
 
       const reason: CompactionInfo["reason"] = force ? "forced" : "threshold";
-      const nextLimit = force ? Math.max(1_000, Math.min(RETRY_TOKENS, Math.floor(before / 2))) : active.maxTokens;
-      const targetTokens = Math.max(1_000, Math.floor(nextLimit * COMPACTION_TARGET_RATIO));
+      const totalBefore = before + overhead;
+      const nextTotalLimit = force
+        ? Math.max(
+            MIN_HISTORY_TOKENS,
+            Math.min(
+              knownLimit ? Math.floor(active.maxTokens * OVERFLOW_RETRY_RATIO) : RETRY_TOKENS,
+              Math.floor(totalBefore * OVERFLOW_RETRY_RATIO),
+            ),
+          )
+        : active.maxTokens;
+      const nextMessageBudget = Math.max(MIN_HISTORY_TOKENS, nextTotalLimit - overhead);
+      const targetTokens = Math.max(1, Math.floor(nextMessageBudget * COMPACTION_TARGET_RATIO));
 
       const working = [...kept];
-      const sizes = working.map(messageTokens);
       const toolIndices = working.flatMap((m, i) => (m.role === "tool" ? [i] : []));
       // The Bot still needs what it found in the current turn, so old chat goes before these results.
-      const turnStart = Math.max(0, currentTurn - applied.keptStart);
+      const turnStart = currentTurn >= 0 ? Math.max(0, currentTurn - applied.keptStart) : working.length;
       const keepBoundary = Math.max(0, toolIndices.length - RECENT_TOOL_RESULTS);
       let total = before;
       let clearedAny = false;
@@ -396,10 +500,10 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       const clearResults = (currentWork: boolean) => {
         for (const [t, idx] of toolIndices.entries()) {
           const msg = working[idx]!;
-          if (msg.content === TOOL_RESULT_STUB) continue;
+          if (msg.content === TOOL_RESULT_STUB || sizes[idx]! <= STUB_TOKENS) continue;
           const outsideRecent = t < keepBoundary;
           if (!outsideRecent && !currentWork && idx > turnStart) break;
-          const keepLast = t === toolIndices.length - 1 && !force && total <= nextLimit;
+          const keepLast = t === toolIndices.length - 1 && !force && total <= nextMessageBudget;
           if (!outsideRecent && (total <= targetTokens || keepLast)) break;
           working[idx] = { ...msg, content: TOOL_RESULT_STUB };
           total -= sizes[idx]! - STUB_TOKENS;
@@ -432,13 +536,13 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
         evictedNow += cut;
       };
 
-      // 1. Old tool results. 2. The oldest messages, up to the current turn.
+      // 1. Old tool results. 2. The oldest messages, up to the newest User message (never evict it).
       clearResults(false);
       evict(turnStart);
-      // 3. Only when the current turn alone is too long: its own results, and then its oldest messages.
-      if (total > nextLimit || (force && !clearedAny && evictedNow === 0)) {
+      // 3. Only when the current turn alone is too long: clear its own tool results (keep newest User message and pairs).
+      if (total > nextMessageBudget || (force && !clearedAny && evictedNow === 0)) {
         clearResults(true);
-        evict(working.length);
+        if (currentTurn < 0) evict(working.length);
       }
 
       const savedClear = lastSaved as { id: string; seq: number; toolCallId: string } | null;
@@ -478,8 +582,9 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       }
 
       if (force) {
-        active.maxTokens = nextLimit;
+        active.maxTokens = nextTotalLimit;
         active.overflow = true;
+        active.overflowUntil = now() + OVERFLOW_LIMIT_TTL_MS;
       }
 
       const finalMarker =
@@ -496,6 +601,7 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
           model: options.modelKey ?? null,
           maxTokens: active.maxTokens,
           overflow: active.overflow,
+          ...(active.overflow && active.overflowUntil !== null ? { overflowUntil: active.overflowUntil } : {}),
           firstKeptSeq: active.firstKeptSeq,
           firstKeptMessageId: active.firstKeptMessageId,
           evictedCount: active.firstKeptSeq !== null ? active.savedEvictedCount : 0,

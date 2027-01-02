@@ -538,6 +538,12 @@ it("saves OpenRouter token limits and release dates on refresh and preserves the
       released: "2026-12-25",
     },
   ]);
+
+  // `modelProvider` exposes the saved live limits so BotAgent can combine them with the Model catalog.
+  expect(await hub.modelProvider({ vendor: "openrouter", model: "moonshotai/kimi-k3.2-flash" })).toMatchObject({
+    limits: { contextWindow: 1_048_576, maxOutput: 943_718 },
+  });
+  expect((await hub.modelProvider({ vendor: "openrouter", model: "unknown/model" })).limits).toBeUndefined();
 });
 
 it("accepts only a Decision Model as the Decision Model, and keeps it for an older app", async () => {
