@@ -2,7 +2,7 @@ import { useApiClient } from "@duckbot/data";
 import { ActionDialog, Button, DuckAvatar, toast } from "@duckbot/ui";
 import { liveAdapter } from "@duckbot/data/live-call";
 import { useRealtimeChat } from "@tanstack/ai-react";
-import { MessageSquare, Mic, MicOff, X } from "lucide-react";
+import { MessageSquare, Mic, MicOff, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
 import type { LiveCallCloseReason, LiveCallProps } from "./live-call.types";
@@ -112,14 +112,18 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
         }}
         secondaryAction={{ label: "Not now", onAction: end }}
       >
-        <div className="divide-y rounded-surface border px-3 text-sm">
-          <div className="flex items-center gap-3 py-3">
+        <div className="divide-y rounded-surface border px-3.5 text-sm font-medium shadow-sm">
+          <div className="flex items-center gap-3 py-3.5">
             <MessageSquare className="size-4 shrink-0" />
-            End the call to save the words in this chat.
+            The words are saved in this chat
           </div>
-          <div className="flex items-center gap-3 py-3">
-            <MicOff className="size-4 shrink-0" />
-            Duck Bot does not save the sound.
+          <div className="flex items-center gap-3 py-3.5">
+            <Mic className="size-4 shrink-0" />
+            The sound is not saved
+          </div>
+          <div className="flex items-center gap-3 py-3.5">
+            <ShieldCheck className="size-4 shrink-0" />
+            Approvals need a tap
           </div>
         </div>
       </ActionDialog>

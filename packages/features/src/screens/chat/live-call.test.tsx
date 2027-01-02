@@ -108,6 +108,7 @@ function open(expiresAt = Date.now() + 300000) {
 }
 it("starts nothing on Not now", async () => {
   const { liveToken } = open();
+  expect(await screen.findByText("Approvals need a tap")).toBeTruthy();
   fireEvent.click(await screen.findByText("Not now"));
   expect(liveToken).not.toHaveBeenCalled();
   expect(mic.open()).toBe(0);
