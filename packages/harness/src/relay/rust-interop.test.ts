@@ -285,7 +285,6 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
         "view.end",
         "trust.revoke",
         "desktop.wake",
-        "folders.request",
         "agents.install",
         "agents.update",
         "agents.signIn",

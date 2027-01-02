@@ -20,10 +20,15 @@ export const Route = createFileRoute("/api/desktops/$desktopId")({
           if (!(await ownDesktop(s.userId, id))) return apiError("not_found", "Not found");
           const input = await parseBody(request, DesktopFolderAction);
           if (input instanceof Response) return input;
-          const ok = await relayStub(s.userId).removeFolder(id, input.path, input.updatedAt);
+          const ok = await relayStub(s.userId).changeFolder(id, input);
           return ok
             ? json({ ok: true })
-            : apiError("conflict", "Check the folders and stop any Run that uses this folder.");
+            : apiError(
+                "conflict",
+                input.action === "remove"
+                  ? "Check the folders and stop any Run that uses this folder."
+                  : "The request changed. Check the folders again.",
+              );
         }),
       // Unpair: D1 `revoked_at` first (the relay entry refuses reconnects), then the live socket.
       DELETE: ({ request, params }) =>

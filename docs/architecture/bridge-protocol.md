@@ -572,7 +572,6 @@ Version 2 reserves these command names.
 | --- | --- |
 | Remote access | `view.start`, `view.control`, `view.end`, `trust.revoke` |
 | Wake | `desktop.wake` |
-| Folders | `folders.request` |
 | Coding Agents | `agents.install`, `agents.update`, `agents.signIn` |
 
 The relay and Desktop refuse each reserved command with `command_disabled` on version 2.
@@ -589,3 +588,18 @@ It sends `folders.remove` with `{ path }` and a 10 second deadline, also after r
 Desktop removes only an exact entry and returns the current list. A missing entry counts as success.
 The relay ignores older lists and blocks the folder until Desktop confirms removal.
 Version 1 has no folder commands. Screen control and device trust stay disabled.
+
+### Version 2 folder requests
+
+Desktop advertises `canRequest: true` in its folder list.
+The relay saves one pending request per Desktop in the Durable Object of the User.
+The relay sends `folders.request` with `{ action: "show", desktopId, id, path, surface, createdAt }`.
+The Surface is `web`, `mobile` or `desktop`. The time is Unix milliseconds. The ID is a new UUID.
+On reconnect, the relay sends only an unexpired request. Cancellation sends `{ action: "cancel", desktopId, id }`.
+Desktop checks the directory and shows its real path, source and time.
+Desktop sends `folders.answer` with `{ id, allow }` on its authenticated connection.
+The relay consumes a matching answer once before 24 hours pass.
+For a yes, it returns `folders.request` with `{ action: "commit", desktopId, id }`.
+Only a local yes or existing access can prepare a commit. A command alone cannot grant access.
+Desktop checks the identity and expiry again. The command returns the folder list within 10 seconds.
+Errors use fixed messages. No response contains the name of an inaccessible folder.

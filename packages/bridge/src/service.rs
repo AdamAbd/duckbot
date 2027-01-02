@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::agents::{self, AgentLocator};
+use super::folder_request::{Command as FolderCommand, Pending, Question};
 use super::folders::{AllowedFolder, FolderAllowlist, FolderError};
 use super::pairing::{display_code, DeviceKey, DeviceKeyStore, KeyError};
 use super::protocol::{
@@ -70,6 +71,7 @@ pub struct BridgeStatus {
     /// Short English text for the last Pairing problem (no secret, no server body).
     pub pairing_error: Option<String>,
     pub folders: Vec<AllowedFolder>,
+    pub folder_request: Option<Question>,
     pub active_runs: usize,
     pub api_origin: String,
     /// Highest local version. The relay reports the version of the current connection.
@@ -120,6 +122,7 @@ pub struct Bridge {
     token: TokenFn,
     http: reqwest::Client,
     pub folders: Arc<FolderAllowlist>,
+    request: Mutex<Option<Pending>>,
     runner: Mutex<Option<Arc<Runner>>>,
     ui: UiSink,
     outbox: Mutex<Option<mpsc::Sender<relay::QueuedEvent>>>,
@@ -162,6 +165,7 @@ impl Bridge {
             token,
             http,
             folders,
+            request: Mutex::new(None),
             runner: Mutex::new(None),
             ui,
             outbox: Mutex::new(None),
@@ -231,6 +235,7 @@ impl Bridge {
             pairing: self.pairing.lock().unwrap().as_ref().map(|p| p.code.clone()),
             pairing_error: self.pairing_error.lock().unwrap().clone(),
             folders: self.folders.list(),
+            folder_request: self.request.lock().unwrap().as_ref().filter(|p| !p.armed).map(|p| p.question.clone()),
             active_runs: self.runner().list().len(),
             api_origin: self.cfg.api_origin.clone(),
             protocol: protocol::PROTOCOL_VERSION,
@@ -242,6 +247,9 @@ impl Bridge {
     }
 
     fn set_conn(&self, c: Connection) {
+        if !matches!(&c, Connection::Relay(ConnState::Online { .. })) {
+            self.request.lock().unwrap().take();
+        }
         *self.conn.lock().unwrap() = c;
         self.emit_status();
     }
@@ -515,10 +523,57 @@ impl Bridge {
         Ok(self.status())
     }
 
+    pub fn answer_folder(&self, desktop: &str, id: &str, allow: bool) -> Result<(), String> {
+        let stale = "Folder request expired";
+        {
+            let paired = self.persisted.lock().unwrap();
+            if paired.desktop_id.as_deref() != Some(desktop) { return Err(stale.into()); }
+            let mut slot = self.request.lock().unwrap();
+            let pending = slot.as_mut().filter(|p| !p.armed && p.current(desktop, id, now_ms())).ok_or(stale)?;
+            if allow { pending.armed = true; } else { slot.take(); }
+        }
+        self.send_event("folders.answer", json!({"id":id, "allow":allow}));
+        self.emit_status();
+        Ok(())
+    }
+
+    fn folder_command(&self, payload: Value) -> Result<Value, BridgeError> {
+        let denied = || BridgeError::new(ErrorCode::FolderNotAllowed, "Check the request on Desktop");
+        let command: FolderCommand = serde_json::from_value(payload).map_err(|_| denied())?;
+        let paired = self.persisted.lock().unwrap();
+        let desktop = paired.desktop_id.as_deref().ok_or_else(denied)?;
+        let mut slot = self.request.lock().unwrap();
+        match command {
+            FolderCommand::Show { desktop_id, id, path, surface, created_at } => {
+                if desktop_id != desktop { return Err(denied()); }
+                let question = Question { id: id.clone(), path, surface, created_at };
+                let pending = Pending::new(desktop_id, question, &self.folders, now_ms()).ok_or_else(denied)?;
+                let ready = pending.armed;
+                *slot = Some(pending);
+                if ready { self.send_event("folders.answer", json!({"id":id,"allow":true})); }
+            }
+            FolderCommand::Cancel { desktop_id, id } => {
+                if desktop_id != desktop { return Err(denied()); }
+                if slot.as_ref().is_some_and(|p| p.question.id == id) { slot.take(); }
+            }
+            FolderCommand::Commit { desktop_id, id } => {
+                if desktop_id != desktop || !slot.as_ref().is_some_and(|p| p.armed && p.current(desktop, &id, now_ms())) {
+                    return Err(denied());
+                }
+                if !slot.take().unwrap().grant(&self.folders) { return Err(denied()); }
+                self.send_event(events::FOLDERS_CHANGED, self.projects_payload());
+            }
+        }
+        drop(slot);
+        drop(paired);
+        self.emit_status();
+        Ok(self.projects_payload())
+    }
+
     fn projects_payload(&self) -> Value {
         let (entries, updated_at) = self.folders.snapshot();
         let folders: Vec<Value> = entries.into_iter().map(|f| json!({ "path": f.path, "name": f.name })).collect();
-        json!({ "canRemove": true, "folders": folders, "updatedAt": updated_at })
+        json!({ "canRequest": true, "canRemove": true, "folders": folders, "updatedAt": updated_at })
     }
 
     /// Add a folder picked in the native picker. Never called with a path from the relay.
@@ -572,6 +627,7 @@ impl Bridge {
                 let agents = agents::detect_all(self.runner().locator()).await;
                 Ok(json!({ "agents": agents }))
             }
+            RelayCommand::FoldersRequest => self.folder_command(payload),
             RelayCommand::FoldersRemove => {
                 let path = payload.get("path").and_then(Value::as_str)
                     .filter(|p| !p.is_empty() && payload.as_object().is_some_and(|o| o.len() == 1))

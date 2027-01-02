@@ -13,6 +13,8 @@ import {
   BridgeResultFrame,
   bridgeChallengeMessage,
   FoldersChangedPayload,
+  FolderRequest,
+  type DesktopFolderAction,
   HelloAuth,
   PresenceUpdatePayload,
   ProjectsListResult,
@@ -110,6 +112,8 @@ interface DeviceRow {
 }
 
 const MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS request_support (desktop_id TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS folder_requests (desktop_id TEXT PRIMARY KEY, id TEXT UNIQUE, request TEXT, failed INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS folder_support (desktop_id TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS removed_folders (desktop_id TEXT, path TEXT, PRIMARY KEY(desktop_id,path))`,
   `CREATE TABLE IF NOT EXISTS run_folders (run_id TEXT PRIMARY KEY, path TEXT)`,
@@ -326,6 +330,10 @@ export class RelayCore {
       pairedAt: new Date(d.paired_at).toISOString(),
       // A delayed close or ping must not move the start of sleep.
       lastSeenAt: iso(d.presence === "asleep" ? d.presence_at : lastSeen),
+      canRequestFolder:
+        protocol !== 1 &&
+        this.p.sql.exec("SELECT 1 FROM request_support WHERE desktop_id=?", d.desktop_id).toArray().length > 0,
+      folderRequest: this.folderRequest(d.desktop_id),
       canRemoveFolder: protocol !== 1 && this.supportsRemoval(d.desktop_id),
       folders: parse<AllowedFolder[]>(d.folders, []).filter((f) => !removed.includes(f.path)),
       foldersUpdatedAt: iso(d.folders_at),
@@ -360,6 +368,8 @@ export class RelayCore {
     this.p.sql.exec("UPDATE devices SET revoked_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
     this.p.sql.exec("DELETE FROM removed_folders WHERE desktop_id=?", desktopId);
     this.p.sql.exec("DELETE FROM folder_support WHERE desktop_id=?", desktopId);
+    this.p.sql.exec("DELETE FROM request_support WHERE desktop_id=?", desktopId);
+    this.p.sql.exec("DELETE FROM folder_requests WHERE desktop_id=?", desktopId);
     for (const s of this.socketsOf(desktopId, false)) {
       try {
         s.send(JSON.stringify({ v: s.attachment()?.protocol ?? 1, kind: "revoked" }));
@@ -516,6 +526,8 @@ export class RelayCore {
     );
     if (hello.v === 1) this.p.sql.exec("DELETE FROM folder_support WHERE desktop_id=?", att.desktopId);
     else for (const path of this.removed(att.desktopId)) this.sendRemoval(att.desktopId, path);
+    if (hello.v === 1) this.p.sql.exec("DELETE FROM request_support WHERE desktop_id=?", att.desktopId);
+    else this.showRequest(att.desktopId);
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Without a wait: a Run that starts now is not in `activeRuns`.
     if (hello.name || hello.platform) void this.p.saveDevice(att.desktopId, hello.name, hello.platform);
@@ -560,6 +572,48 @@ export class RelayCore {
     logEvent("info", "relay.offline", {});
   }
 
+  private folderRequest(desktopId: string) {
+    const row = this.p.sql
+      .exec("SELECT request,failed FROM folder_requests WHERE desktop_id=?", desktopId)
+      .toArray()[0];
+    if (!row) return undefined;
+    const request = FolderRequest.parse(JSON.parse(String(row.request)));
+    return { ...request, expired: this.p.now() >= request.createdAt + 86_400_000, failed: !!row.failed };
+  }
+
+  changeFolder(desktopId: string, input: DesktopFolderAction) {
+    if (input.action === "remove") return this.removeFolder(desktopId, input.path, input.updatedAt);
+    const desktop = this.getDesktop(desktopId);
+    if (!desktop) return false;
+    const pending = desktop.folderRequest;
+    if (input.action === "cancel") {
+      if (pending?.id !== input.id) return false;
+      this.p.sql.exec("DELETE FROM folder_requests WHERE desktop_id=?", desktopId);
+      void this.command(desktopId, "folders.request", { action: "cancel", desktopId, id: input.id });
+      return true;
+    }
+    if (!desktop.canRequestFolder || (pending && !pending.expired && !pending.failed)) return false;
+    const request = { id: crypto.randomUUID(), path: input.path, surface: input.surface, createdAt: this.p.now() };
+    this.p.sql.exec(
+      "INSERT OR REPLACE INTO folder_requests(desktop_id,id,request) VALUES(?,?,?)",
+      desktopId,
+      request.id,
+      JSON.stringify(request),
+    );
+    this.showRequest(desktopId);
+    return true;
+  }
+
+  private showRequest(desktopId: string) {
+    const pending = this.folderRequest(desktopId);
+    if (!pending || pending.expired || pending.failed) return;
+    const request = FolderRequest.parse(pending);
+    void this.command(desktopId, "folders.request", { action: "show", desktopId, ...request }).then((r) => {
+      if (!r.ok && r.error.code !== "offline" && r.error.code !== "timeout")
+        this.p.sql.exec("UPDATE folder_requests SET failed=1 WHERE desktop_id=? AND id=?", desktopId, request.id);
+    });
+  }
+
   private supportsRemoval(id: string) {
     return this.p.sql.exec("SELECT 1 FROM folder_support WHERE desktop_id=?", id).toArray().length > 0;
   }
@@ -601,6 +655,8 @@ export class RelayCore {
   private storeFolders(desktopId: string, payload: unknown): void {
     const parsed = ProjectsListResult.safeParse(payload);
     if (!parsed.success || parsed.data.updatedAt < (this.device(desktopId)?.folders_at ?? 0)) return;
+    if (parsed.data.canRequest && this.socketsOf(desktopId)[0]?.attachment()?.protocol === 2)
+      this.p.sql.exec("INSERT OR IGNORE INTO request_support VALUES (?)", desktopId);
     if (parsed.data.canRemove && this.socketsOf(desktopId)[0]?.attachment()?.protocol === 2)
       this.p.sql.exec("INSERT OR IGNORE INTO folder_support VALUES (?)", desktopId);
     for (const path of this.removed(desktopId)) {
@@ -704,6 +760,30 @@ export class RelayCore {
             .toArray()
             .map((r) => String(r.bot_name));
           if (bots.length > 0) await this.p.onDesktopOnline(bots).catch(() => undefined);
+        }
+        return;
+      }
+      case "folders.answer": {
+        if (this.socketsOf(desktopId)[0]?.attachment()?.protocol !== 2) return;
+        const answer = BridgeEventPayloads[name].safeParse(payload);
+        const pending = this.folderRequest(desktopId);
+        if (
+          !answer.success ||
+          !pending ||
+          pending.id !== answer.data.id ||
+          pending.expired ||
+          pending.failed ||
+          pending.createdAt > this.p.now()
+        )
+          return;
+        this.p.sql.exec("DELETE FROM folder_requests WHERE desktop_id=?", desktopId);
+        if (answer.data.allow) {
+          const result = await this.command(desktopId, "folders.request", {
+            action: "commit",
+            desktopId,
+            id: pending.id,
+          });
+          if (result.ok) this.storeFolders(desktopId, result.payload);
         }
         return;
       }

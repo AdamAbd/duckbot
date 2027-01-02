@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentLogin, AllowedFolder, BridgeAuth, DetectedAgent, SessionEventType } from "./bridge";
+import { AgentLogin, AllowedFolder, FolderRequest, BridgeAuth, DetectedAgent, SessionEventType } from "./bridge";
 import { ComputerCapabilities, DesktopPlatform, DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES } from "./capabilities";
 import { Id, Timestamp } from "./ids";
 import { CodingAgent, type AuthMode } from "./vendor-policy";
@@ -264,9 +264,16 @@ export const EditComputer = z.object({
 });
 export type EditComputer = z.infer<typeof EditComputer>;
 
-export const DesktopFolderAction = z
-  .object({ action: z.literal("remove"), path: AllowedFolder.shape.path, updatedAt: z.number().int().nonnegative() })
-  .strict();
+export const DesktopFolderAction = z.discriminatedUnion("action", [
+  z
+    .object({ action: z.literal("remove"), path: AllowedFolder.shape.path, updatedAt: z.number().int().nonnegative() })
+    .strict(),
+  z
+    .object({ action: z.literal("request"), path: FolderRequest.shape.path, surface: FolderRequest.shape.surface })
+    .strict(),
+  z.object({ action: z.literal("cancel"), id: z.uuid() }).strict(),
+]);
+export type DesktopFolderAction = z.infer<typeof DesktopFolderAction>;
 export const DesktopView = z.object({
   id: Id,
   name: z.string(),
@@ -278,6 +285,8 @@ export const DesktopView = z.object({
   presence: DesktopPresence,
   pairedAt: Timestamp,
   lastSeenAt: Timestamp.nullable(),
+  canRequestFolder: z.boolean().optional(),
+  folderRequest: FolderRequest.extend({ expired: z.boolean(), failed: z.boolean() }).optional(),
   canRemoveFolder: z.boolean().optional(),
   folders: z.array(AllowedFolder),
   defaultFolder: z.string().optional(),

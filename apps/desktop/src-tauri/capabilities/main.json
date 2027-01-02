@@ -33,6 +33,7 @@
     "allow-bridge-folders-list",
     "allow-bridge-folders-add",
     "allow-bridge-folders-remove",
+    "allow-bridge-folders-answer",
     "allow-bridge-sessions-list",
     "allow-bridge-sessions-stop-all"
   ]

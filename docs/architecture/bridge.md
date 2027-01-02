@@ -69,7 +69,7 @@ Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No 
 | `session.cancel` | Stop an active session immediately (kill switch) |
 | `projects.list` | Return directories in the local User allowlist |
 
-- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. Each Surface can remove an unused folder, and Bot Panel `Computers` picks only from folders already allowed in Desktop. [M39](../roadmap/phase-3-cli.md) plans folder requests from each Surface. The User must confirm them on that Desktop or a trusted phone.
+- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. Each Surface can remove an unused folder, and Bot Panel `Computers` picks only from folders already allowed in Desktop. Each Surface can request a folder. The User must confirm new access on that Desktop.
 - **Session events:** The daemon streams `session.event` (text, tool calls, diffs), `session.permission` (Duck Bot Approval), and `session.done` (branch or pull request, summary) to `BotAgent` DO.
 - **Coding Agent Approvals:** `session.permission` follows the Bot Policy ([harness.md](./harness.md#approval)). An Approval is for one call only (never "approve for session"). Its Action Class is `execute`, or `destructive` for a command that deletes data. `Deny` maps to Claude Code `deny` (Claude Code docs) and Codex `decline` (Codex app-server protocol). `Stop` maps to Codex `cancel`.
 - **Usage snapshots:** During a direct chat with the login of the CLI, the daemon sends the limits that Claude Code and Codex report through official interfaces. It sends only percentages, reset times, and the check time. It never sends login tokens ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
@@ -122,3 +122,10 @@ Each Run uses a temporary home and the Anthropic BYOK Key from Vault.
 OpenCode runs without a sandbox. A shell command can read the key.
 The Desktop asks the Policy Gate about each ACP request. It never saves a permission.
 Stop ends the process group. A process that leaves the group can stay active.
+
+## Desktop confirmation
+
+Settings sends untrusted text to one paired Desktop. The Desktop checks the real path before it shows the question.
+Only the local app can answer. The answer identifies the request and contains no path.
+The Desktop checks the folder identity again before it changes access. A different folder needs another request.
+The Desktop never sends a resolved path in an error.

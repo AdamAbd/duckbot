@@ -19,9 +19,10 @@ import {
   Text,
   InlineEmpty,
 } from "@duckbot/ui";
-import { Folder, Ellipsis } from "lucide-react";
+import { Folder, Ellipsis, Plus, Clock } from "lucide-react";
 import { useState } from "react";
-import { errorMessage } from "../settings/parts";
+import { FormDialog } from "../settings/unsaved";
+import { errorMessage, TextField } from "../settings/parts";
 import { useOneClick } from "./one-click";
 import { botCharacter } from "../bots/contacts";
 import { displayPath, useBridge } from "./bridge";
@@ -147,6 +148,17 @@ export function RemoteFolders({
 }) {
   const kind = usePlatform().kind;
   const action = useDesktopFolder(desktop.id);
+  const [adding, setAdding] = useState(false);
+  const [path, setPath] = useState("");
+  const request = desktop.folderRequest;
+  const retry = request?.expired || request?.failed;
+  const ask = (value: string) => {
+    if (!value.trim() || value.length > 1024 || action.isPending) return;
+    send({ action: "request", path: value, surface: kind }, () => {
+      setAdding(false);
+      setPath("");
+    });
+  };
   const send = useOneClick(action);
   const [target, setTarget] = useState<{ path: string; updatedAt: number } | null>(null);
   const close = () => {
@@ -157,36 +169,88 @@ export function RemoteFolders({
     <Box className="flex flex-col gap-2">
       <ListSection
         legend="Folders"
-        items={
-          desktop.folders.length
-            ? desktop.folders.map((f) => {
-                const users = inUse(f.path);
-                const label = displayPath(f.path);
-                const row = folderRow({ ...f, name: label }, users, label, kind === "desktop" ? 24 : 28);
-                if (users.length || !desktop.canRemoveFolder || !desktop.foldersUpdatedAt) return row;
-                const updatedAt = Date.parse(desktop.foldersUpdatedAt);
-                return {
-                  ...row,
-                  actions: (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button variant="ghost" size="icon-sm" aria-label={label + " options"}>
-                            <Icon as={Ellipsis} />
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem variant="destructive" onSelect={() => setTarget({ path: f.path, updatedAt })}>
-                          Remove folder
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ),
-                };
-              })
-            : [{ id: "none", title: "No access" }]
+        action={
+          desktop.canRequestFolder && !request ? (
+            <Button
+              variant="outline"
+              size={kind === "desktop" ? "icon-sm" : "icon"}
+              className="rounded-full"
+              aria-label="Add folder"
+              onClick={() => {
+                action.reset();
+                setAdding(true);
+              }}
+            >
+              <Icon as={Plus} />
+            </Button>
+          ) : undefined
         }
+        items={[
+          ...desktop.folders.map((f) => {
+            const users = inUse(f.path);
+            const label = displayPath(f.path);
+            const row = folderRow({ ...f, name: label }, users, label, kind === "desktop" ? 24 : 28);
+            if (users.length || !desktop.canRemoveFolder || !desktop.foldersUpdatedAt) return row;
+            const updatedAt = Date.parse(desktop.foldersUpdatedAt);
+            return {
+              ...row,
+              actions: (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button variant="ghost" size="icon-sm" aria-label={label + " options"}>
+                        <Icon as={Ellipsis} />
+                      </Button>
+                    }
+                  />
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem variant="destructive" onSelect={() => setTarget({ path: f.path, updatedAt })}>
+                      Remove folder
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ),
+            };
+          }),
+          ...(request
+            ? [
+                {
+                  id: request.id,
+                  title: request.path,
+                  media: <Icon as={Clock} className="size-4" />,
+                  description: request.failed
+                    ? "Check the folder on " + desktop.name
+                    : request.expired
+                      ? "No yes in 24 hours"
+                      : "Allow it on " + desktop.name,
+                  actions: (
+                    <Box className="flex flex-row gap-1">
+                      {retry ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={action.isPending}
+                          onClick={() => ask(request.path)}
+                        >
+                          Ask again
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={action.isPending}
+                        onClick={() => send({ action: "cancel", id: request.id })}
+                      >
+                        Cancel
+                      </Button>
+                    </Box>
+                  ),
+                },
+              ]
+            : desktop.folders.length
+              ? []
+              : [{ id: "none", title: "No access" }]),
+        ]}
       />
       {desktop.folders.length ? (
         <Text className="text-sm text-muted-foreground">
@@ -194,6 +258,48 @@ export function RemoteFolders({
             ? "Bots can use these folders and everything inside them."
             : "Update Desktop to remove a folder from here."}
         </Text>
+      ) : null}
+      {adding ? (
+        <FormDialog
+          title="Add a folder"
+          description={"On " + desktop.name}
+          secondaryAction={null}
+          unsaved={!!path}
+          onClose={() => {
+            setAdding(false);
+            setPath("");
+            action.reset();
+          }}
+          error={action.error ? errorMessage(action.error) : null}
+          primaryAction={{
+            label: "Send request",
+            loading: action.isPending,
+            loadingLabel: "Sending…",
+            disabled: !path.trim() || path.length > 1024,
+            onAction: () => ask(path),
+          }}
+        >
+          <TextField
+            id="desktop-folder"
+            label="Folder"
+            autoFocus
+            leading={
+              <Box className="pl-2 pr-1">
+                <Icon as={Folder} />
+              </Box>
+            }
+            placeholder="~/Work/site"
+            value={path}
+            onChange={setPath}
+            onEnter={() => ask(path)}
+            error={path.length > 1024 ? "Use at most 1024 characters." : null}
+          />
+          <Text className="text-sm text-muted-foreground">
+            {desktop.name + " asks you to allow it. You have 24 hours."}
+          </Text>
+        </FormDialog>
+      ) : !target && action.error ? (
+        <Text className="text-sm text-destructive">{errorMessage(action.error)}</Text>
       ) : null}
       {target ? (
         <ActionDialog
