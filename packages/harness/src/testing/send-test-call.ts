@@ -12,6 +12,7 @@ import {
 import { makePicture, PictureMemory, type PictureJob } from "../turn/pictures";
 import { runTurn } from "../turn/run-turn";
 import { speak } from "../turn/speech";
+import { liveToken } from "../turn/live-token";
 import { transcribe } from "../turn/transcription";
 
 /**
@@ -55,6 +56,7 @@ export async function sendTestCall(
     const members = ["a", "b"].map((slug) => ({ slug, name: slug, description: "" }));
     await decideGroupBots(createDecisionAdapter(endpoint, access), "Hi", members, { signal, onUsage });
   } else if (call === "speech") await speak(ref, endpoint, access, "Hi", voice, signal);
+  else if (call === "realtime") await liveToken(endpoint, access, signal);
   else if (call === "transcription") await transcribe(ref, endpoint, access, new ArrayBuffer(4), "audio/webm", signal);
   else {
     const job = { prompt: "A duck", signal, onUsage, ...(source ? { source } : {}) };

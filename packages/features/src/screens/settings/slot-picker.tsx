@@ -539,13 +539,13 @@ export function SlotPicker({
   ) : null;
   // A Bot shows options for its own Model. The general explanation belongs in Settings.
   const botAdvanced = defaultModel !== undefined && advanced !== null;
-  const showOptions = !botAdvanced || stop || (own && (slot === "image" || slot === "speech"));
+  const showOptions = !botAdvanced || stop || (own && (slot === "image" || slot === "speech" || slot === "realtime"));
   const optionLine = web ? (phone ? `${line} data-pressed:bg-track` : effortRow) : line;
   const options =
     about && showOptions ? (
       <Box className="flex flex-col gap-3">
         {stopNote}
-        {own && slot === "speech" && !stop?.stopped ? (
+        {own && (slot === "speech" || slot === "realtime") && !stop?.stopped ? (
           <VoiceList choice={own} itemClass={optionLine} onChange={(voice) => setOption({ voice })} />
         ) : null}
         {own && slot === "image" ? (

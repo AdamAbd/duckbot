@@ -574,6 +574,20 @@ export const API = {
     response: z.object({ ok: z.literal(true) }),
     summary: "Remove a file from a draft.",
   }),
+  liveToken: route({
+    method: "POST",
+    path: "/api/bots/:bot/live",
+    body: undefined,
+    response: z.object({ token: z.string().min(1), expiresAt: z.number(), model: z.string() }),
+    summary: "A short-lived credential for one Live Call.",
+  }),
+  saveCall: route({
+    method: "PUT",
+    path: "/api/bots/:bot/live",
+    body: z.object({ words: z.string().trim().min(1).max(32000) }),
+    response: z.object({ id: z.string() }),
+    summary: "Save the words of a completed Live Call in chat.",
+  }),
   transcribe: route({
     method: "POST",
     path: "/api/bots/:bot/transcriptions",

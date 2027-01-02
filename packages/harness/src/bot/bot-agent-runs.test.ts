@@ -803,6 +803,18 @@ describe("Speak to type (#213)", () => {
       (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
     return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
   }
+  it("mints only a short-lived Live Call credential with the Bot's Model (#493)", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const { bot, requests } = start((init) => {
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer " + KEY);
+      expect(JSON.parse(String(init.body))).toMatchObject({ session: { model: "gpt-realtime-2.1", type: "realtime" } });
+      return Response.json({ value: "ek_fake", expires_at: expires, extra: KEY });
+    });
+    await bot.setBrain({ advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime-2.1" } } } });
+    expect(await bot.liveToken()).toEqual({ token: "ek_fake", expiresAt: expires * 1000, model: "gpt-realtime-2.1" });
+    expect(requests.map((r) => r.url)).toEqual(["https://api.openai.com/v1/realtime/client_secrets"]);
+    expect(logs()).not.toContain("ek_fake");
+  });
   const words = () =>
     Response.json({
       text: ` ${WORDS} `,

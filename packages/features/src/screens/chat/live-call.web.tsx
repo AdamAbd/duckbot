@@ -1,0 +1,179 @@
+import { useApiClient } from "@duckbot/data";
+import { ActionDialog, Button, DuckAvatar, toast } from "@duckbot/ui";
+import { openaiRealtime } from "@tanstack/ai-openai";
+import { useRealtimeChat } from "@tanstack/ai-react";
+import { MessageSquare, Mic, MicOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { useUserText } from "../../app/config";
+import type { LiveCallProps } from "./live-call.types";
+
+const NOTICE = "live.openai";
+const bars = [4, 24, 9, 6, 11, 16, 20, 26, 13, 7, 15, 5, 10, 28, 14, 21, 8, 5, 11, 6];
+
+export function LiveCall({ bot, name, character, voice, onConnected, onClose }: LiveCallProps) {
+  const api = useApiClient();
+  const user = useUserText();
+  const [joining, setJoining] = useState(() => !!user.get(NOTICE));
+  const [muted, setMuted] = useState(false);
+  const [captions, setCaptions] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const ended = useRef(false);
+  const chat = useRealtimeChat({
+    adapter: openaiRealtime({ connectionMode: "webrtc", debug: false }),
+    voice,
+    instructions: `You are ${name}, an AI voice in Duck Bot. You have no tools or access to previous chat messages. Never claim to perform actions.`,
+    getToken: async () => {
+      const { token, expiresAt, model } = await api.liveToken(bot);
+      if (expiresAt <= Date.now() || ended.current || !user.isOpen) throw new Error("Call unavailable");
+      return { token, expiresAt, provider: "openai", config: { model } };
+    },
+    onConnect: () => {
+      user.set(NOTICE, "1");
+      onConnected?.();
+    },
+    onError: (error) => {
+      if (ended.current) return;
+      ended.current = true;
+      void chat.disconnect();
+      onClose(error.message.includes("Microphone access required") ? "blocked" : "failed");
+    },
+  });
+  const { connect, disconnect, status } = chat;
+  useEffect(() => {
+    const leave = () => {
+      ended.current = true;
+      void disconnect();
+    };
+    const forget = user.onClose(leave);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      forget();
+      window.removeEventListener("pagehide", leave);
+    };
+  }, [user, disconnect]);
+  useEffect(() => {
+    if (!joining) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && !ended.current)
+        void connect().catch(() => {
+          /* onError handles the failure. */
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [joining, connect]);
+  useEffect(() => {
+    if (status !== "connected") return;
+    const start = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [status]);
+  const words = chat.messages.flatMap((message) => {
+    const text = message.parts
+      .map((part) => (part.type === "audio" ? part.transcript : part.type === "text" ? part.content : ""))
+      .join("")
+      .trim();
+    return text ? [(message.role === "user" ? "You" : name) + ": " + text] : [];
+  });
+  function end() {
+    if (ended.current) return;
+    ended.current = true;
+    void disconnect();
+    onClose();
+    if (words.length)
+      void api.saveCall(bot, words.join("\n\n")).catch(() => toast.error("Couldn’t save the words of this call."));
+  }
+  if (status !== "connected")
+    return (
+      <ActionDialog
+        open
+        title={"Talk with " + name}
+        onOpenChange={(open) => {
+          if (!open) end();
+        }}
+        description="You hear an AI voice. OpenAI gets the sound of the call."
+        primaryAction={{
+          label: "Start",
+          loading: joining,
+          loadingLabel: "Connecting…",
+          cancelWhileLoading: true,
+          onAction: () => setJoining(true),
+        }}
+        secondaryAction={{ label: joining ? "Cancel" : "Not now", onAction: end }}
+      >
+        <div className="divide-y rounded-surface border px-3 text-sm">
+          <div className="flex items-center gap-3 py-3">
+            <MessageSquare className="size-4" />
+            Duck Bot saves the words in this chat when you end the call.
+          </div>
+          <div className="flex items-center gap-3 py-3">
+            <MicOff className="size-4" />
+            Duck Bot does not save the sound.
+          </div>
+        </div>
+      </ActionDialog>
+    );
+  const state = muted
+    ? "You are muted"
+    : chat.mode === "thinking"
+      ? "Thinking…"
+      : chat.mode === "speaking"
+        ? "Speaking"
+        : "Listening";
+  const level = chat.mode === "speaking" ? chat.outputLevel : chat.inputLevel;
+  return (
+    <div className="rounded-surface border bg-background p-4 text-sm shadow-md">
+      {captions ? (
+        <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
+          {chat.pendingAssistantTranscript ?? chat.pendingUserTranscript ?? words.at(-1) ?? "Waiting for words…"}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2 md:gap-4">
+        <DuckAvatar character={character} size={48} />
+        <div className="min-w-0 flex-1">
+          <p role="status" className="font-medium">
+            {state}
+          </p>
+          <p className="truncate text-muted-foreground">
+            {name} · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          </p>
+        </div>
+        <div aria-hidden className="hidden items-center gap-[3px] md:flex">
+          {bars.map((height, i) => (
+            <span
+              key={i}
+              className="w-[3px] rounded-full bg-foreground"
+              style={{ height: muted ? 3 : Math.min(28, height * (0.65 + level)) }}
+            />
+          ))}
+        </div>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label={muted ? "Unmute" : "Mute"}
+          onClick={() => {
+            if (muted) chat.startListening();
+            else chat.stopListening();
+            setMuted(!muted);
+          }}
+        >
+          {muted ? <MicOff /> : <Mic />}
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Captions"
+          aria-pressed={captions}
+          onClick={() => setCaptions(!captions)}
+        >
+          <MessageSquare />
+        </Button>
+        <Button variant="danger" size="icon" aria-label="End call" onClick={end}>
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}

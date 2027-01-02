@@ -1,0 +1,29 @@
+import { API } from "@duckbot/data";
+import { createFileRoute } from "@tanstack/react-router";
+import { botBySlug } from "#/server/bots";
+import { json, parseBody, preflight, withUser } from "#/server/http";
+import { startTry, tooManyTries } from "#/server/tries";
+
+export const Route = createFileRoute("/api/bots/$bot/live")({
+  server: {
+    handlers: {
+      OPTIONS: () => preflight(),
+      POST: ({ request, params }) =>
+        withUser(request, API.liveToken.path, async (s) => {
+          const { stub } = await botBySlug(s.userId, params.bot);
+          const wait = await startTry([{ id: `live:${s.userId}`, max: 6, windowMs: 60_000 }]);
+          if (wait !== null) return tooManyTries(wait);
+          const response = json(API.liveToken.response.parse(await stub.liveToken()));
+          response.headers.set("Cache-Control", "no-store");
+          return response;
+        }),
+      PUT: ({ request, params }) =>
+        withUser(request, API.saveCall.path, async (s) => {
+          const { stub } = await botBySlug(s.userId, params.bot);
+          const input = await parseBody(request, API.saveCall.body);
+          if (input instanceof Response) return input;
+          return json(await stub.saveCall(input.words));
+        }),
+    },
+  },
+});

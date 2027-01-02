@@ -99,6 +99,8 @@ export interface ComposerProps {
   skillItems?: readonly PickerItem[];
   /** `↑` in an empty Composer edits the last User message. */
   onEditLast?: () => void;
+  /** Replaces Send only in an empty Composer on web and Desktop. */
+  onCall?: (() => void) | undefined;
   /** Shows the microphone button. */
   onMic?: (() => void) | undefined;
   /** Web and Desktop. Mobile ignores it. */

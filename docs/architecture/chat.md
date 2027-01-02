@@ -91,6 +91,19 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 - While the Bot works, a round, neutral Stop icon button replaces Send in the same place.
 - The Composer stays the Tiptap Composer ([harness.md](./harness.md#composer)). Duck Bot does not use the AI Elements Prompt Input and has no model selector in the Composer.
 
+### Live Call
+
+The User selects an OpenAI Realtime Model and voice in Settings → Models → Advanced or in the Bot Panel.
+An empty Composer in direct chat then shows a wave button on web and Desktop.
+The first call on this device names OpenAI. `Not now` sends nothing.
+The server checks the session and Bot before it gets a five-minute token with the BYOK Key.
+The Surface uses the token for WebRTC. Duck Bot does not store the sound.
+
+The call replaces the Composer. The User can mute the microphone, show captions, or end the call.
+When the User ends the call, Duck Bot saves the final words as one User message with speaker names.
+Leaving the chat, closing the page, or signing out stops the call without a save.
+Live Calls have no tools, Approvals, or access to earlier chat messages.
+
 ### Speak to type
 
 Figma reference: screens `B51` to `B55` on lane 21.04. Web and Desktop only. Mobile has no microphone button yet.

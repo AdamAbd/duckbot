@@ -1,5 +1,6 @@
 import {
   canonicalModelId,
+  supportsAdvancedModel,
   isVisibleModelType,
   MODEL_CATALOG,
   modelType,
@@ -122,7 +123,9 @@ export async function discoverModels(
     if (vendor === "openai" && !/^(gpt-|o\d|chatgpt-|whisper-|tts-|dall-e-)/.test(id)) continue;
     if (vendor === "google" && !/^(gem(ini|ma)|imagen|nano-banana)/.test(id)) continue;
     const type = listedType(vendor, m);
-    if (!isVisibleModelType(modelType({ vendor, model: id }, catalog, type))) continue;
+    const kind = modelType({ vendor, model: id }, catalog, type);
+    if (!isVisibleModelType(kind) || (kind === "realtime" && !supportsAdvancedModel(kind, { vendor, model: id })))
+      continue;
     models.set(id, type ? { id, type } : { id });
   }
   if (!models.size) throw new Error("No models found");

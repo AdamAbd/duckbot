@@ -1,3 +1,4 @@
+import { liveCall } from "../../web/e2e/live-call";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createApiClient } from "@duckbot/data";
@@ -393,4 +394,15 @@ describe("Linux Desktop SPA E2E", () => {
     expect(browser.js<number>(inQuiet)).toBe(0);
     await api.updateNotificationSettings({ quietHours: { enabled: false } });
   });
+  it("starts a Live Call and saves its words", async () => {
+    const api = await createAuthedApiClient(servers.webUrl);
+    await liveCall(browser, api, desktopUrl + "/#/chat/chief-of-staff", "desktop", () => {
+      browser.open(desktopUrl + "/#/sign-in");
+      browser.waitText("Sign in to Duck Bot", 60000);
+      browser.fill("input[type=email]", email);
+      browser.fill("input[type=password]", password);
+      browser.clickButton("Sign in");
+      browser.waitFor('location.hash.startsWith("#/chat/")', 60000);
+    });
+  }, 420000);
 });

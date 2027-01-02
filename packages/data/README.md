@@ -338,6 +338,11 @@ Each `change` has the previous position and the new position.
 The client updates messages and Turns by ID only when the previous position matches.
 It ignores older changes and loads each list with a gap again.
 
+## Live Call
+
+`POST /api/bots/:bot/live` returns a short-lived OpenAI credential. Use `ApiClient.liveToken` outside the query cache.
+`PUT /api/bots/:bot/live` saves the words of one completed call. It starts no Run.
+
 ## Chat WebSocket
 
 `GET /api/bots/:bot/ws` upgrades to a socket on the Bot's `BotAgent` Durable Object. Web uses the cookie. Bearer clients append `?ticket=` from `wsTicket`. A ticket works once.

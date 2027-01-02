@@ -9,6 +9,7 @@ import type {
 import {
   AppCategory,
   entryProvider,
+  supportsAdvancedModel,
   isVisibleModelType,
   modelStop,
   modelType,
@@ -133,6 +134,7 @@ export function modelStopText(ref: ModelRef, catalog: ModelCatalog, now = new Da
 export const visibleModels = (v: Pick<VendorEntry, "vendor" | "models">, catalog: ModelCatalog) =>
   v.models.flatMap((m) => {
     const type = modelType({ vendor: v.vendor, model: m.id }, catalog, m.type);
+    if (type === "realtime" && !supportsAdvancedModel(type, { vendor: v.vendor, model: m.id })) return [];
     return isVisibleModelType(type) ? [{ ...m, type }] : [];
   });
 

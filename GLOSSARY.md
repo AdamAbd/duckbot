@@ -52,7 +52,7 @@ A Model that the User marked with a star in the Model picker. The account saves 
 *Do not use*: Pinned model, bookmark
 
 **Advanced Models**
-Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. The code has all four of them. The **Decision Model** selects the Bots that reply in a Group in `Auto` mode. Its slot is hidden until its test passes. The **Transcription Model** writes a spoken message in the Composer. The **Speech Model** reads a Bot reply aloud with an AI voice. The **Image Model** makes and edits pictures ([M37](docs/roadmap/phase-3-models.md)).
+Optional Models for one type of work: `Decision`, `Image`, `Speech`, `Transcription`, and `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. The **Realtime Model** speaks and listens during a Live Call. The **Decision Model** selects the Bots that reply in a Group in `Auto` mode. Its slot is hidden until its test passes. The **Transcription Model** writes a spoken message in the Composer. The **Speech Model** reads a Bot reply aloud with an AI voice. The **Image Model** makes and edits pictures ([M37](docs/roadmap/phase-3-models.md)).
 *Do not use*: Specialist models, extra models
 
 **Effort**
@@ -141,7 +141,7 @@ The global settings dialog with eleven tabs in two groups: `You` (`Account`, `Ge
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
-A voice conversation with one Bot in its chat. A spoken `yes` is never an Approval. Planned for [M44](docs/roadmap/phase-3-models.md).
+A voice conversation with one Bot in its chat. A spoken `yes` is never an Approval. Web and Desktop support calls with OpenAI. See [M44](docs/roadmap/phase-3-models.md).
 *Do not use*: Voice mode, voice chat
 
 **Bot Tint**

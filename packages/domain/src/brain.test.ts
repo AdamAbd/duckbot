@@ -72,7 +72,7 @@ it("keeps old saved settings valid, and drops an Advanced Model slot that it doe
 
 it("shows the slot of an unproven Model only when the User saved a Model in it", () => {
   const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } } as const;
-  const proven = ["image", "speech", "transcription"];
+  const proven = ["image", "speech", "transcription", "realtime"];
   expect(shownSlots(undefined, {})).toEqual(proven);
   expect(shownSlots({ decision: null })).toEqual(proven);
   expect(shownSlots({ decision: null }, { decision })).toEqual(["decision", ...proven]);

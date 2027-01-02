@@ -163,19 +163,28 @@ function view(
       };
     case "problem":
       if (state.problem !== "blocked") return { state: "line", icon: "alert", text: PROBLEMS[state.problem], onCancel };
-      // A web page cannot open the settings of the browser, so the line tells where the User finds them.
-      return {
-        state: "line",
-        icon: "microphone",
-        text: android
-          ? "The microphone is off"
-          : openSettings
-            ? "Duck Bot can’t use the microphone"
-            : "Duck Bot can’t use the microphone. Allow it for this page in the browser settings.",
-        action: openSettings
-          ? { label: android ? "Settings" : "Open settings", onAction: () => void openSettings().catch(() => {}) }
-          : { label: "Try again", onAction: () => void dictation.start() },
-        onCancel,
-      };
+      return blockedMicrophone(openSettings, android, onCancel, () => void dictation.start());
   }
+}
+
+export function blockedMicrophone(
+  openSettings: (() => Promise<void>) | undefined,
+  android: boolean,
+  onCancel: () => void,
+  retry: () => void,
+): NonNullable<ComposerProps["dictation"]> {
+  // A web page cannot open the settings of the browser, so the line tells where the User finds them.
+  return {
+    state: "line",
+    icon: "microphone",
+    text: android
+      ? "The microphone is off"
+      : openSettings
+        ? "Duck Bot can’t use the microphone"
+        : "Duck Bot can’t use the microphone. Allow it for this page in the browser settings.",
+    action: openSettings
+      ? { label: android ? "Settings" : "Open settings", onAction: () => void openSettings().catch(() => {}) }
+      : { label: "Try again", onAction: retry },
+    onCancel,
+  };
 }

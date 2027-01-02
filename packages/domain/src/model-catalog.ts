@@ -27,14 +27,13 @@ export const EffortLevels = z.partialRecord(Effort, VendorEffortValue);
 export type EffortLevels = z.infer<typeof EffortLevels>;
 
 /**
- * What a Model is for. `chat` is for the Main, Background, and Backup Model. `realtime` is hidden
- * until M44. `other` (for example embeddings and video) has no function in Duck Bot.
+ * What a Model is for. `chat` is for the Main, Background, and Backup Model. `other` (for example embeddings and video) has no function in Duck Bot.
  */
 export const ModelType = z.enum(["chat", "image", "speech", "transcription", "decision", "realtime", "other"]);
 export type ModelType = z.infer<typeof ModelType>;
 
 /** The types that the User sees, in the order of the provider page. */
-export const VISIBLE_MODEL_TYPES = ["chat", "image", "speech", "transcription", "decision"] as const;
+export const VISIBLE_MODEL_TYPES = ["chat", "image", "speech", "transcription", "decision", "realtime"] as const;
 export type VisibleModelType = (typeof VISIBLE_MODEL_TYPES)[number];
 
 export const isVisibleModelType = (type: ModelType): type is VisibleModelType =>
