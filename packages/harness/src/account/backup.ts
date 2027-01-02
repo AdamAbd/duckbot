@@ -58,7 +58,7 @@ export async function backupPage(storage: DurableObjectStorage, id: string, curs
       "SELECT " + position + ' AS __position,* FROM "' + name + '"' + where + " ORDER BY " + position,
       ...args,
     )) {
-      state.after = position === "id" ? String(__position) : Number(__position);
+      state.after = typeof __position === "string" ? __position : Number(__position);
       if (name === "settings" && row.key === "openDesktops") continue;
       if (name === "cf_agents_jobs" && row.fn === "deliverWaitingChat") continue;
       rows.push(row);

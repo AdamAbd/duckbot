@@ -29,8 +29,14 @@ async function workerEvent<T>(event: string, handle: () => T | Promise<T>): Prom
 
 export default {
   async scheduled(controller?: ScheduledController) {
-    if (env.BACKUPS)
-      await workerEvent("backup.nightly", () => nightly(env, new Date(controller?.scheduledTime ?? Date.now())));
+    if (env.BACKUPS) {
+      try {
+        const copy = await nightly(env, new Date(controller?.scheduledTime ?? Date.now()));
+        if (copy) logEvent("info", "backup.checked", { count: copy.parts });
+      } catch {
+        logEvent("error", "backup.failed");
+      }
+    }
     if (env.OWNER_SETUP) return;
     await workerEvent("worker.scheduled", wakeDueAccounts);
   },

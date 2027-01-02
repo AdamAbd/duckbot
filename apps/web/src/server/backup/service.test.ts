@@ -174,7 +174,7 @@ it("loads every object into empty migrated stores with outbound work disabled", 
       },
     });
     for (const table of tableNames(storage.db)) {
-      if (table.startsWith("__") || table === "messages") continue;
+      if (table.startsWith("__") || table === "chat_position" || table === "messages") continue;
       const columns = storage.db.prepare('PRAGMA table_info("' + table + '")').all();
       const values = columns.map((c) => (c.type === "INTEGER" ? 1 : JSON.stringify(kind + "." + table + "." + c.name)));
       storage.db.prepare('INSERT INTO "' + table + '" VALUES (' + values.map(() => "?").join(",") + ")").run(...values);
@@ -195,11 +195,16 @@ it("loads every object into empty migrated stores with outbound work disabled", 
   const copy = await runBackup(env, "u", "2027-01-02");
   expect(copy.uncertainActions).toBe("reconcile");
   const alarms: number[] = [];
+  const positions = new Map<typeof history, number>();
   await verify(env.BACKUPS!, copy, (part) => {
     if (!("rows" in part) || part.store === "D1" || part.name.startsWith("__")) return;
     const store = target.get(part.store.split("/")[0]!)!;
     expect(JSON.stringify(part)).not.toContain("test secret");
     for (const row of part.rows) {
+      if (part.name === "chat_position") {
+        positions.set(store.db, Number(row.position));
+        continue;
+      }
       if (part.name === "@alarm") {
         alarms.push(Number(row.alarm));
         continue;
@@ -221,6 +226,9 @@ it("loads every object into empty migrated stores with outbound work disabled", 
         .run(...(Object.values(row) as string[]));
     }
   });
+  // Message triggers increment this cursor. Restore its original value last.
+  for (const [db, position] of positions)
+    db.prepare("INSERT OR REPLACE INTO chat_position(rowid,position) VALUES(1,?)").run(position);
   expect(alarms).toEqual([5000, 5000, 5000, 5000, 5000]);
   expect(target.get("DesktopRelay")!.kv.get("folder:desk")).toBe("folder");
   for (const [kind, storage] of target) {
@@ -245,4 +253,68 @@ it("loads every object into empty migrated stores with outbound work disabled", 
     .db.prepare("SELECT ciphertext,iv,wrapped_key AS wrappedKey,wrap_iv AS wrapIv FROM secrets")
     .get();
   expect(await openSecret(master, restored as unknown as SealedSecret, aad)).toBe("test secret");
+});
+
+it("serializes two starts and releases the winning lease", async () => {
+  const { env, paused } = fixture();
+  const results = await Promise.allSettled([runBackup(env, "u", "2027-01-02"), runBackup(env, "u", "2027-01-02")]);
+  expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  expect(paused.size).toBe(0);
+  await runBackup(env, "u", "2027-01-02");
+  expect(await checked(env.BACKUPS!, env.INSTALLATION_ID!)).toHaveLength(2);
+});
+
+it.each(["user", "lease", "copy", "check", "publish"])("recovers after failure at %s", async (step) => {
+  const { env, bucket, paused } = fixture();
+  const original = await runBackup(env, "u", "2027-01-01");
+  let failed = false;
+  let leases = 0;
+  bucket.before = (operation) => {
+    if (failed) return;
+    if (operation.startsWith("put ") && operation.endsWith("/lease")) leases++;
+    if (
+      (step === "user" && operation.startsWith("head ")) ||
+      (step === "lease" && leases === 2) ||
+      (step === "copy" && operation.startsWith("put ") && operation.includes("/parts/")) ||
+      (step === "check" && operation.startsWith("get ") && operation.includes("/parts/")) ||
+      (step === "publish" && operation.startsWith("put ") && operation.includes("/checked/"))
+    ) {
+      failed = true;
+      throw new Error("private");
+    }
+  };
+  await expect(runBackup(env, "u", "2027-01-02")).rejects.toThrow();
+  expect(failed).toBe(true);
+  expect(paused.size).toBe(0);
+  expect(await checked(env.BACKUPS!, env.INSTALLATION_ID!)).toEqual([original]);
+  await verify(env.BACKUPS!, original);
+  await runBackup(env, "u", "2027-01-02");
+});
+
+it("retries within the local window after the skipped hour and stops at 05:00", async () => {
+  const { env, bucket } = fixture();
+  bucket.before = (op) => {
+    if (op.startsWith("put ")) throw new Error("unavailable");
+  };
+  await expect(nightly(env, new Date("2027-03-28T01:17:00Z"))).rejects.toThrow();
+  bucket.before = () => {};
+  await nightly(env, new Date("2027-03-28T02:17:00Z"));
+  await nightly(env, new Date("2027-03-29T03:17:00Z"));
+  expect((await checked(env.BACKUPS!, env.INSTALLATION_ID!)).map((m) => m.day)).toEqual(["2027-03-28"]);
+});
+
+it("never publishes when a write already in flight changes D1 during the copy", async () => {
+  const { env, d1 } = fixture();
+  env.ChannelDO = {
+    getByName: () => ({
+      pauseBackup: async () => {},
+      readBackup: async () => {
+        d1.exec("UPDATE bots SET name='Later' WHERE id='b'");
+        return { tables: [] };
+      },
+      resumeBackup: async () => {},
+    }),
+  } as never;
+  await expect(runBackup(env, "u", "2027-01-02")).rejects.toThrow();
+  expect(await checked(env.BACKUPS!, env.INSTALLATION_ID!)).toHaveLength(0);
 });

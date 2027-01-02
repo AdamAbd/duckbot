@@ -16,7 +16,7 @@ export class FakeR2 {
   private count = 0;
 
   private bytes(value: string | Uint8Array): Uint8Array {
-    const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value.slice();
+    const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
     this.largest = Math.max(this.largest, bytes.length);
     return bytes;
   }

@@ -951,12 +951,12 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   // A delayed callback can race with a reconnect. The User message ID also protects the Turn.
-  async deliverWaitingChat({ runId }: { runId: string }) {
+  async deliverWaitingChat({ runId, connectionId }: { runId: string; connectionId?: string }) {
     const key = "duckbot:waiting:" + runId;
     const frame = this.ctx.storage.kv.get<Extract<Awaited<ReturnType<typeof parseClientFrame>>, { kind: "run" }>>(key);
     if (!frame || this.deletion || this.accountStopped) return;
     this.handleUserMessage(
-      null,
+      connectionId ?? null,
       frame.threadId || DEFAULT_THREAD_ID,
       frame.runId,
       frame.text,
@@ -992,7 +992,21 @@ export class BotAgent extends Agent<HarnessEnv> {
           this.ctx.storage.kv.put(key, frame);
           await this.schedule(new Date(lease.until + 1000), "deliverWaitingChat", { runId: frame.runId });
         }
-        await this.deliverWaitingChat({ runId: frame.runId });
+        const threadId = frame.threadId || DEFAULT_THREAD_ID;
+        const messageId = userMessageId(frame.runId);
+        connection.send(
+          encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: frame.runId, messageId, delivery: "waiting" }),
+        );
+        await this.deliverWaitingChat({ runId: frame.runId, connectionId: connection.id });
+        const message = this.db
+          .select({ delivery: schema.messages.delivery })
+          .from(schema.messages)
+          .where(eq(schema.messages.id, messageId))
+          .get();
+        if (message?.delivery === "sent")
+          this.broadcast(
+            encodeSyncEvent(SYNC_EVENTS.steerRead, { threadId, runId: frame.runId, messageIds: [messageId] }),
+          );
         return;
       }
       await waitForBackup(this.ctx.storage);

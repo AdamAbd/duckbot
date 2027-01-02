@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { botAgentName, channelObjectName, groupObjectName, userHubName } from "@duckbot/domain";
 import type { BackupObject } from "@duckbot/harness";
@@ -104,52 +105,81 @@ async function* inventory(bucket: R2Bucket) {
   }
 }
 
+async function* records(db: D1Database, all: Map<string, BackupObject>, id: string): AsyncGenerator<Part> {
+  yield* database(db);
+  for (const [store, stub] of all) {
+    let cursor: string | undefined;
+    do {
+      const page = await stub.readBackup(id, cursor);
+      for (const table of page.tables) yield { store, ...table };
+      cursor = page.next;
+    } while (cursor);
+  }
+}
+
 async function* snapshot(
   env: Server,
   user: string,
   id: string,
   setPause: (until: number) => Promise<void>,
 ): AsyncGenerator<Part> {
-  let files = "";
-  const chunk = 6 * 1024 * 1024;
-  for await (const file of inventory(env.R2)) {
-    const { key, etag } = file;
-    files = await sha256Hex(files + JSON.stringify([key, etag]));
-    for (let offset = 0; ; offset += chunk) {
-      const body = await env.R2.get(key, { range: { offset, length: chunk }, onlyIf: { etagMatches: etag } });
-      if (!body || !("body" in body)) throw new Error("File changed");
-      const bytes = Buffer.from(await body.arrayBuffer());
-      if (bytes.length !== Math.min(chunk, body.size - offset)) throw new Error("Incomplete file");
-      yield {
-        store: "R2",
-        name: key,
-        offset,
-        size: body.size,
-        data: bytes,
-        metadata: body.httpMetadata,
-        custom: body.customMetadata,
-      };
-      if (offset + chunk >= body.size) break;
+  const files = ["", ""];
+  // Content-addressed and unique file keys can be copied before pausing.
+  // Skills and daily archives can change at the same key.
+  const phase = (key: string) => (/^(attachments|pictures|reports)\//.test(key) ? 0 : 1);
+  async function* copyFiles(pass: 0 | 1): AsyncGenerator<Part> {
+    const chunk = 6 * 1024 * 1024;
+    for await (const { key, etag, version, size } of inventory(env.R2)) {
+      if (phase(key) !== pass) continue;
+      files[pass] = await sha256Hex(files[pass] + JSON.stringify([key, etag, version]));
+      for (let offset = 0; ; offset += chunk) {
+        const body = await env.R2.get(key, {
+          ...(size === 0 ? {} : { range: { offset, length: chunk } }),
+          onlyIf: { etagMatches: etag },
+        });
+        if (!body || !("body" in body) || body.version !== version) throw new Error("File changed");
+        const bytes = Buffer.from(await body.arrayBuffer());
+        if (bytes.length !== Math.min(chunk, body.size - offset)) throw new Error("Incomplete file");
+        yield {
+          store: "R2",
+          name: key,
+          offset,
+          size: body.size,
+          data: bytes,
+          metadata: body.httpMetadata,
+          custom: body.customMetadata,
+        };
+        if (offset + chunk >= body.size) break;
+      }
     }
   }
+  yield* copyFiles(0);
   const until = Date.now() + 90000;
   await setPause(until);
   const all = await objects(env, user);
   try {
     for (const stub of all.values()) await stub.pauseBackup({ id, until });
-    let current = "";
-    for await (const { key, etag } of inventory(env.R2))
-      current = await sha256Hex(current + JSON.stringify([key, etag]));
-    if (current !== files) throw new Error("Files changed");
-    yield* database(env.DB);
-    for (const [store, stub] of all) {
-      let cursor: string | undefined;
-      do {
-        const page = await stub.readBackup(id, cursor);
-        for (const table of page.tables) yield { store, ...table };
-        cursor = page.next;
-      } while (cursor);
+    yield* copyFiles(1);
+    // Work that started before the lease can finish at an await. Compare both
+    // passes while all leases are held. Never publish mixed generations.
+    const first = createHash("sha256"),
+      second = createHash("sha256");
+    for await (const part of records(env.DB, all, id)) {
+      first.update(JSON.stringify(part));
+      yield part;
     }
+    const current = ["", ""];
+    for await (const { key, etag, version } of inventory(env.R2)) {
+      const pass = phase(key);
+      current[pass] = await sha256Hex(current[pass] + JSON.stringify([key, etag, version]));
+    }
+    if (current[0] !== files[0] || current[1] !== files[1]) throw new Error("Files changed");
+    for await (const part of records(env.DB, all, id)) second.update(JSON.stringify(part));
+    if (
+      first.digest("hex") !== second.digest("hex") ||
+      JSON.stringify([...(await objects(env, user)).keys()]) !== JSON.stringify([...all.keys()])
+    )
+      throw new Error("Records changed");
     if (Date.now() >= until) throw new Error("Backup expired");
   } finally {
     await Promise.allSettled([...all.values()].map((stub) => stub.resumeBackup(id)));
@@ -168,7 +198,7 @@ export async function runBackup(env: WebEnv, user: string, day: string) {
   const id = crypto.randomUUID();
   let previous = object?.etag;
   async function update(server: Server, pause: number, end = expires) {
-    const saved = await server.BACKUPS.put(lock(server), id, {
+    const saved = await server.BACKUPS.put(lock(server), JSON.stringify({ id, pause, end }), {
       onlyIf: previous ? { etagMatches: previous } : { etagDoesNotMatch: "*" },
       customMetadata: { until: String(end), pause: String(pause) },
     });
@@ -197,7 +227,7 @@ export async function nightly(env: WebEnv, date: Date) {
   const { day, hour } = localTime(date, user.timezone);
   if (hour < 2 || hour >= 5) return;
   if ((await checked(env.BACKUPS, env.INSTALLATION_ID)).some((m) => m.day === day)) return;
-  await runBackup(env, user.id, day);
+  return runBackup(env, user.id, day);
 }
 
 export async function backupRequest(env: WebEnv, request: Request, session: () => Promise<string | null>) {

@@ -60,7 +60,7 @@ function decode(raw: Buffer): Part[] {
   const end = raw.indexOf(10);
   requireMatch(end > 0);
   const header = JSON.parse(raw.subarray(0, end).toString());
-  const data = raw.subarray(end + 1);
+  const data = new Uint8Array(raw.buffer, raw.byteOffset + end + 1, raw.length - end - 1);
   requireMatch(header.store === "R2" && data.length === header.length);
   delete header.length;
   return [{ ...header, data }];
