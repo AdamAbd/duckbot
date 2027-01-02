@@ -37,6 +37,20 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, ComputerAction);
           if (input instanceof Response) return input;
+          if (input.action === "update-agent") {
+            const { id, agent, revision } = input;
+            const view = await computersView(s.userId);
+            const desktop = view.desktops.find((d) => d.id === id);
+            const box = view.sandboxes?.find((b) => b.computer?.id === id);
+            const item = (desktop ?? box)?.agents.find((a) => a.agent === agent && a.installed);
+            if (!item) return apiError("not_found", "Coding Agent not found");
+            if (!item.latestVersion) return apiError("conflict", "Check for updates again.");
+            const accepted = desktop
+              ? await relayStub(s.userId).updateAgent(id, agent, revision)
+              : box?.status === "running" && (await (await hubStub(s.userId)).updateCloudAgent(id, agent, revision));
+            if (!accepted) return apiError("conflict", "Check for updates again.");
+            return json(view.computer);
+          }
           if (input.action === "add-agent" || input.action === "remove-agent") {
             const { id, agent } = input;
             const view = await computersView(s.userId);

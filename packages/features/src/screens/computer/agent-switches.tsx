@@ -8,6 +8,7 @@ import { botCharacter } from "../bots/contacts";
 import { Logo, errorMessage } from "../settings/parts";
 import { AGENT_NAMES, AGENT_LOGOS, AGENT_ORDER } from "./bridge";
 import { useNow } from "../desk/shared";
+import { UpdateButton, updateLabel } from "./agent-updates";
 import { useOneClick } from "./one-click";
 
 export function Stop({
@@ -61,6 +62,7 @@ interface Props {
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
   const { kind } = usePlatform();
   const desktop = kind === "desktop";
+  const online = "presence" in source ? source.presence === "online" : source.status === "running";
   const action = useComputerAction();
   const refreshAssignments = useRefreshAgentAssignments();
   const nav = useOverlayNavigation();
@@ -362,7 +364,14 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                             id: "version",
                             title: "Version",
                             media: <Icon as={Download} />,
-                            description: selected.version,
+                            description:
+                              online && selected.latestVersion
+                                ? (updateLabel(selected) ?? "Update ready")
+                                : selected.version,
+                            actions:
+                              online && selected.latestVersion ? (
+                                <UpdateButton id={machine.id} item={selected} />
+                              ) : undefined,
                           },
                         ]
                       : []),

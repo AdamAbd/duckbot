@@ -8,6 +8,8 @@ import {
   BRIDGE_SUPPORTED_PROTOCOLS,
   BridgeCloseCode,
   BridgeCommandResults,
+  BridgeCommandPayloads,
+  type CodingAgent,
   BridgeEventFrame,
   BridgeEventPayloads,
   BridgeResultFrame,
@@ -116,6 +118,7 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS folder_requests (desktop_id TEXT PRIMARY KEY, id TEXT UNIQUE, request TEXT, failed INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS folder_support (desktop_id TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS removed_folders (desktop_id TEXT, path TEXT, PRIMARY KEY(desktop_id,path))`,
+  `CREATE TABLE IF NOT EXISTS run_agents (run_id TEXT PRIMARY KEY, agent TEXT)`,
   `CREATE TABLE IF NOT EXISTS run_folders (run_id TEXT PRIMARY KEY, path TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices (
     desktop_id TEXT PRIMARY KEY, public_key TEXT NOT NULL, name TEXT NOT NULL, platform TEXT NOT NULL,
@@ -124,7 +127,9 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, desktop_id TEXT NOT NULL, bot_name TEXT NOT NULL,
     started_at INTEGER NOT NULL, ended_at INTEGER)`,
+  `CREATE TRIGGER IF NOT EXISTS release_run_agent AFTER UPDATE OF ended_at ON runs WHEN NEW.ended_at IS NOT NULL BEGIN DELETE FROM run_agents WHERE run_id=NEW.run_id; END`,
   `CREATE TRIGGER IF NOT EXISTS release_run_folder AFTER UPDATE OF ended_at ON runs WHEN NEW.ended_at IS NOT NULL BEGIN DELETE FROM run_folders WHERE run_id=NEW.run_id; END`,
+  `CREATE TRIGGER IF NOT EXISTS forget_run_agent AFTER DELETE ON runs BEGIN DELETE FROM run_agents WHERE run_id=OLD.run_id; END`,
   `CREATE TRIGGER IF NOT EXISTS forget_run_folder AFTER DELETE ON runs BEGIN DELETE FROM run_folders WHERE run_id=OLD.run_id; END`,
   `CREATE TABLE IF NOT EXISTS bots (bot_name TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS pairing_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL)`,
@@ -185,6 +190,12 @@ export class RelayCore {
 
   constructor(private readonly p: RelayPorts) {
     for (const m of MIGRATIONS) p.sql.exec(m);
+    // Reply handlers do not survive a relay restart. Never replay an interrupted command.
+    for (const row of p.sql.exec("SELECT desktop_id,agents FROM devices WHERE agents LIKE '%updating%'").toArray()) {
+      const agents = JSON.parse(String(row.agents)) as DetectedAgent[];
+      for (const item of agents) if (item.updateState === "updating") item.updateState = "failed";
+      this.saveAgents(String(row.desktop_id), agents);
+    }
   }
 
   // ------------------------------------------------------------------ devices
@@ -367,7 +378,11 @@ export class RelayCore {
   async revoke(desktopId: string): Promise<boolean> {
     const d = this.device(desktopId);
     if (!d || d.revoked_at !== null) return false;
-    this.p.sql.exec("UPDATE devices SET revoked_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
+    this.p.sql.exec(
+      "UPDATE devices SET revoked_at = ?, agents=NULL, agents_at=NULL WHERE desktop_id = ?",
+      this.p.now(),
+      desktopId,
+    );
     this.p.sql.exec("DELETE FROM removed_folders WHERE desktop_id=?", desktopId);
     this.p.sql.exec("DELETE FROM folder_support WHERE desktop_id=?", desktopId);
     this.p.sql.exec("DELETE FROM request_support WHERE desktop_id=?", desktopId);
@@ -545,6 +560,7 @@ export class RelayCore {
       if (r.ok) this.storeFolders(att.desktopId, r.payload);
     });
     // Coding Agents installed on this Desktop (Settings > Computers shows them without a manual check).
+    this.resumeUpdates(att.desktopId);
     void this.detect(att.desktopId).catch(() => undefined);
     const bots = this.p.sql
       .exec("SELECT bot_name FROM bots")
@@ -721,6 +737,7 @@ export class RelayCore {
         if (!run || run.desktop_id !== desktopId) return;
         if (name === "session.done")
           this.p.sql.exec("UPDATE runs SET ended_at = ? WHERE run_id = ?", this.p.now(), runId);
+        if (name === "session.done") this.resumeUpdates(desktopId);
         await this.p
           .deliverToBot(run.bot_name, { name, desktopId, payload: parsed.data })
           .catch((error: unknown) => logEvent("warn", "relay.deliver_failed", { runId, ...errorFields(error) }));
@@ -810,7 +827,7 @@ export class RelayCore {
     }
     const v = socket.attachment()?.protocol ?? 1;
     const active = BridgeCommandName.safeParse(name);
-    if (!active.success || (v === 1 && name.startsWith("folders."))) {
+    if (!active.success || (v === 1 && (name.startsWith("folders.") || name === "agents.update"))) {
       const reserved = BridgeReservedCommand.safeParse(name).success;
       if (reserved && v === 2)
         return Promise.resolve({
@@ -825,6 +842,8 @@ export class RelayCore {
         },
       });
     }
+    if (name === "agents.update" && !BridgeCommandPayloads[name].safeParse(payload).success)
+      return Promise.resolve({ ok: false, error: { code: "invalid_payload", message: "Unknown Coding Agent." } });
     this.seq += 1;
     const id = `c${this.p.now().toString(36)}${this.seq}`;
     const deadlineMs = BRIDGE_COMMAND_DEADLINE_MS[active.data];
@@ -850,13 +869,102 @@ export class RelayCore {
     });
   }
 
+  private saveAgents(id: string, agents: DetectedAgent[]) {
+    this.p.sql.exec("UPDATE devices SET agents = ? WHERE desktop_id = ?", JSON.stringify(agents), id);
+  }
+
+  updateAgent(id: string, agent: CodingAgent, revision: number) {
+    const desktop = this.getDesktop(id);
+    const item = desktop?.agents.find((a) => a.agent === agent);
+    if (
+      !desktop ||
+      desktop.protocol !== 2 ||
+      desktop.presence !== "online" ||
+      !item?.installed ||
+      !item.latestVersion ||
+      !item.version
+    )
+      return false;
+    const current = item.updateRevision ?? 0;
+    if (revision !== current) return revision < current;
+    if (item.updateState === "waiting" || item.updateState === "updating") return true;
+    item.updateRevision = current + 1;
+    item.updateState = "waiting";
+    this.saveAgents(id, desktop.agents);
+    this.resumeUpdates(id);
+    return true;
+  }
+
+  // Reserve synchronously, like startSession. A Run from before this migration blocks all updates.
+  private resumeUpdates(id: string) {
+    const desktop = this.getDesktop(id);
+    if (!desktop || desktop.protocol !== 2 || desktop.presence !== "online") return;
+    for (const item of desktop.agents) {
+      if (item.updateState !== "waiting") continue;
+      const agent = item.agent;
+      if (
+        this.p.sql
+          .exec(
+            "SELECT 1 FROM runs r LEFT JOIN run_agents a ON a.run_id=r.run_id WHERE r.desktop_id=? AND r.ended_at IS NULL AND (a.agent=? OR a.agent IS NULL)",
+            id,
+            agent,
+          )
+          .toArray().length
+      )
+        continue;
+      item.updateState = "updating";
+      this.saveAgents(id, desktop.agents);
+      void this.command(id, "agents.update", { agent }).then((r) => {
+        const agents = this.getDesktop(id)?.agents;
+        const updated = agents?.find((a) => a.agent === agent);
+        if (!agents || !updated || updated.updateRevision !== item.updateRevision || updated.updateState !== "updating")
+          return;
+        const result = r.ok ? BridgeCommandResults["agents.update"].parse(r.payload) : null;
+        if (result && item.version && result.version.localeCompare(item.version, "en", { numeric: true }) > 0) {
+          updated.version = result.version;
+          delete updated.latestVersion;
+          delete updated.updateState;
+        } else updated.updateState = "failed";
+        this.saveAgents(id, agents);
+      });
+    }
+  }
+
   async detect(desktopId: string): Promise<RelayResult> {
+    const before = this.getDesktop(desktopId)?.agents;
     const r = await this.command(desktopId, "agents.detect", {});
     if (r.ok) {
       const parsed = AgentsDetectResult.parse(r.payload);
+      const existing = this.getDesktop(desktopId)?.agents;
       this.p.sql.exec(
         "UPDATE devices SET agents = ?, agents_at = ? WHERE desktop_id = ?",
-        JSON.stringify(parsed.agents),
+        JSON.stringify(
+          parsed.agents.map((a) => {
+            const current = existing?.find((old) => old.agent === a.agent);
+            const previous = before?.find((old) => old.agent === a.agent);
+            if (
+              current &&
+              (current.updateState === "updating" ||
+                current.updateState === "waiting" ||
+                previous?.updateRevision !== current.updateRevision ||
+                previous?.updateState === "updating")
+            )
+              return current;
+            const { agent, installed, version, login, authMethods, latestVersion } = a;
+            return {
+              agent,
+              installed,
+              version,
+              login,
+              authMethods,
+              latestVersion:
+                latestVersion ??
+                (current?.version === version && current?.updateState === "failed" ? current.latestVersion : undefined),
+              updateRevision: current?.updateRevision,
+              updateState: current?.version === version ? current?.updateState : undefined,
+            };
+          }),
+        ),
         this.p.now(),
         desktopId,
       );
@@ -884,7 +992,21 @@ export class RelayCore {
         error: { code: "folder_not_allowed" as const, message: "Check the folder in Settings." },
       };
     }
+    if (
+      desktop?.agents.some(
+        (a) => a.agent === payload.agent && (a.updateState === "waiting" || a.updateState === "updating"),
+      )
+    )
+      return {
+        ok: false as const,
+        error: { code: "session_busy" as const, message: "This Coding Agent is updating." },
+      };
     this.rememberBot(botName);
+    this.p.sql.exec(
+      "INSERT OR REPLACE INTO run_agents VALUES (?,?)",
+      payload.runId,
+      typeof payload.agent === "string" ? payload.agent : null,
+    );
     this.p.sql.exec("INSERT OR REPLACE INTO run_folders VALUES (?,?)", payload.runId, path);
     this.p.sql.exec(
       "INSERT OR REPLACE INTO runs (run_id, desktop_id, bot_name, started_at, ended_at) VALUES (?, ?, ?, ?, NULL)",
@@ -895,6 +1017,7 @@ export class RelayCore {
     );
     const r = await this.command(desktopId, "session.start", payload);
     if (!r.ok) this.p.sql.exec("UPDATE runs SET ended_at = ? WHERE run_id = ?", this.p.now(), payload.runId);
+    if (!r.ok) this.resumeUpdates(desktopId);
     return r;
   }
 
@@ -921,12 +1044,15 @@ export class RelayCore {
 
   /** Delete Bot: stop its Runs and drop every row about it. */
   async forgetBot(botName: string): Promise<void> {
-    const active = this.p.sql.exec("SELECT run_id FROM runs WHERE bot_name = ? AND ended_at IS NULL", botName);
-    const results = await Promise.all(active.toArray().map((r) => this.sendCancel(String(r.run_id), "revoked")));
+    const active = this.p.sql
+      .exec("SELECT run_id,desktop_id FROM runs WHERE bot_name = ? AND ended_at IS NULL", botName)
+      .toArray();
+    const results = await Promise.all(active.map((r) => this.sendCancel(String(r.run_id), "revoked")));
     // Online but silent: keep the rows and try again. An offline Desktop stops them on `hello.auth`.
     if (results.some((r) => !r.ok && r.error.code === "timeout")) throw new Error("The Desktop did not answer");
     this.p.sql.exec("DELETE FROM runs WHERE bot_name = ?", botName);
     this.p.sql.exec("DELETE FROM bots WHERE bot_name = ?", botName);
+    for (const row of active) this.resumeUpdates(String(row.desktop_id));
   }
 
   /** Kill switch: every active Run of one Bot (or of every Bot), on every Desktop, in parallel. */

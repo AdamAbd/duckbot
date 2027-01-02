@@ -630,6 +630,14 @@ impl Bridge {
 
     async fn dispatch(self: Arc<Self>, command: RelayCommand, payload: Value) -> Result<Value, BridgeError> {
         match command {
+            RelayCommand::AgentsUpdate => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Update { agent: super::protocol::Agent }
+                let request: Update = serde_json::from_value(payload)
+                    .map_err(|_| BridgeError::new(ErrorCode::InvalidPayload, "Expected a Coding Agent"))?;
+                self.runner().update(request.agent).await
+            }
             RelayCommand::AgentsDetect => {
                 expect_empty_object(&payload)?;
                 let agents = agents::detect_all(self.runner().locator()).await;

@@ -39,7 +39,16 @@ function open(
       { name: "Site", path: "/home/projects/site" },
       { name: "~/Documents/Reports", path: "/Users/adam/Documents/Reports" },
     ],
-    agents: installed ? [{ agent: "codex", login: "signed_in", installed: true }] : [],
+    agents: installed
+      ? [
+          {
+            agent: "codex",
+            login: "signed_in",
+            installed: true,
+            ...(modern ? { version: "1.0.0", latestVersion: "1.1.0" } : {}),
+          },
+        ]
+      : [],
   };
   const run = {
     id: "run_1",
@@ -465,4 +474,19 @@ it("distinguishes active, signed in, signed out and disabled Coding Agents on on
 it("uses the same Offline since time in the phone list and details", async () => {
   open("&desktop=dsk_1", "offline", false, false, false, "mobile");
   expect(await screen.findByText(/^Offline since .*09:00/)).toBeTruthy();
+});
+
+it.each(["web", "mobile"] as const)("updates from the Version row on %s", async (kind) => {
+  const { computerAction } = open("&desktop=dsk_1", "online", false, true, false, kind, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
+  expect(await screen.findByText("Update ready")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  await waitFor(() =>
+    expect(computerAction).toHaveBeenCalledExactlyOnceWith({
+      action: "update-agent",
+      id: "dsk_1",
+      agent: "codex",
+      revision: 0,
+    }),
+  );
 });

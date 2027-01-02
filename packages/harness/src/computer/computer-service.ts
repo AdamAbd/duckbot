@@ -1,5 +1,6 @@
 import {
   availableCapabilities,
+  INSTABOX_DEFAULT_API,
   ComputerColor,
   ComputerFolders,
   selectedComputerFolder,
@@ -9,6 +10,7 @@ import {
   type ComputerView,
   type DetectedAgent,
 } from "@duckbot/domain";
+import { checkRelease, cloudAgents } from "./agent-updates";
 import { ExecutorError } from "../coding/executors";
 import { logEvent } from "../observability/log";
 import { disabledAgents, removedAgents, visibleAgents } from "./agent-place";
@@ -111,7 +113,10 @@ export class ComputerService {
       try {
         const m = await client.getMachine(row.external_id);
         status = computerStatusOf(m.state);
-        if (status !== row.status) await this.setStatus(row.id, status);
+        if (status !== row.status) {
+          await this.setStatus(row.id, status);
+          if (status === "running") await this.scan(client, row.external_id, row.id).catch(() => undefined);
+        }
       } catch (error) {
         // Keep the last known state in D1 so a transient failure does not disable future Runs.
         status = "error";
@@ -147,7 +152,7 @@ export class ComputerService {
           }
         : null,
       disabledAgents: disabledAgents(row?.disabled_agents),
-      ...visibleAgents(cached?.agents ?? [], removedAgents(row?.disabled_agents)),
+      ...visibleAgents(cloudAgents(cached?.agents ?? [], row?.disabled_agents), removedAgents(row?.disabled_agents)),
       checkedAt: cached?.checkedAt ?? null,
     };
   }
@@ -280,7 +285,9 @@ export class ComputerService {
   }
 
   async wake(): Promise<ComputerView> {
-    if (!(await this.ensureRunning())) throw new Error("[conflict] The Computer is not ready. Check its status.");
+    const running = await this.ensureRunning();
+    if (!running) throw new Error("[conflict] The Computer is not ready. Check its status.");
+    await this.scan(running.client, running.machineId, running.computerId).catch(() => undefined);
     return this.view(false);
   }
 
@@ -304,16 +311,22 @@ export class ComputerService {
     }
     const running = await this.ensureRunning();
     if (!running) throw new Error("[conflict] Set up a Computer first");
-    const res = await running.client.exec(running.machineId, { cmd: detectScript(), timeoutSeconds: 60 });
+    await this.scan(running.client, running.machineId, running.computerId);
+    return this.view();
+  }
+
+  private async scan(client: InstaboxClient, machineId: string, computerId: string) {
+    const res = await client.exec(machineId, { cmd: detectScript(), timeoutSeconds: 60 });
     if (res.exitCode !== 0 || res.timedOut || res.truncated) {
       throw new Error("[conflict] The Computer could not check Coding Agents. Try again.");
     }
     const agents = parseDetect(res.stdout) as DetectedAgent[];
+    if (this.d.baseUrl === INSTABOX_DEFAULT_API)
+      await Promise.allSettled(agents.map((a) => checkRelease(a, this.d.fetch ?? fetch)));
     await this.d.kv.put(
       this.agentsKey(),
-      JSON.stringify({ computerId: running.computerId, agents, checkedAt: new Date(this.now()).toISOString() }),
+      JSON.stringify({ computerId, agents, checkedAt: new Date(this.now()).toISOString() }),
     );
-    return this.view();
   }
 
   /** Machine ready for a Run: wakes it when paused. Null when no Computer or no key. */

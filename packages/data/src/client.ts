@@ -677,6 +677,7 @@ export function createApiClient(options: ApiClientOptions) {
             | "remove"
             | "agent"
             | "add-agent"
+            | "update-agent"
             | "remove-agent"
           >
         | RouteBody<"computerAction">,

@@ -114,6 +114,10 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert_eq!(bridge.status().folders.len(), 2);
     bridge.folder_removed(&bridge.status().folders[1].id).unwrap();
 
+    for bad in [json!({"agent":"unknown"}),json!({"agent":"codex","command":"x"}),json!({"agent":"agy","url":"x"})] {
+        assert_eq!(relay.command("agents.update", bad, T).await.unwrap()["error"]["code"],"invalid_payload");
+    }
+
     // --- agents.detect ---
     let r = relay.command("agents.detect", json!({}), T).await.unwrap();
     assert_eq!(r["ok"], true);

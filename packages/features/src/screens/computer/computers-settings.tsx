@@ -8,6 +8,7 @@ import {
   useRevokeDesktop,
 } from "@duckbot/data";
 import { SandboxFolder } from "@duckbot/domain";
+import { AgentUpdates, useCheckAgents } from "./agent-updates";
 import { DesktopFolders } from "./desktop-folders";
 import type { CodingAgent, ComputerView, DesktopView, DetectedAgent } from "@duckbot/domain";
 import {
@@ -85,10 +86,10 @@ export function ComputersSettings({
   onFixKey,
 }: ComputersSettingsProps) {
   const computers = useComputers();
-  const openDetails = usePlatform().kind !== "mobile" && onOpen;
+  const openDetails = onOpen;
   const zone = useMe().data?.user.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const local = useBridge();
-  const { waiting, retry } = useRetry(() => computers.refetch());
+  const { waiting, retry } = useCheckAgents(computers.data, computers.refetch);
   /** `Refresh` also forgets a failed action, for example a full Instabox plan. */
   const [checks, setChecks] = useState(0);
   const data = computers.data;
@@ -134,6 +135,7 @@ export function ComputersSettings({
   );
   return (
     <Box className="flex flex-col gap-6">
+      <AgentUpdates view={data} />
       {computers.error ? (
         <Alert>
           <Icon as={TriangleAlert} className="size-4" />

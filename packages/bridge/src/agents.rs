@@ -1,6 +1,6 @@
-//! Coding Agent detection (`agents.detect`).
+//! Coding Agent detection and updates (`agents.detect`, `agents.update`).
 //!
-//! Runs only the official binaries' own version and status commands with a clean environment:
+//! Detection runs the official binaries' version and status commands with a clean environment:
 //! `claude --version`, `claude auth status --json` (only `loggedIn` is read), `codex --version`,
 //! `codex login status` (exit code only), `agy --version`, `agy login --status` (exit code only).
 //! Never reads, copies, hashes or sends a vendor token or token file. Status output is parsed
@@ -109,6 +109,8 @@ pub struct DetectedAgent {
     pub installed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_version: Option<String>,
     pub login: Login,
     pub auth_methods: Vec<AuthKind>,
 }
@@ -133,7 +135,7 @@ pub fn parse_version(stdout: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(stdout);
     text.split_whitespace()
         .map(|t| t.trim_start_matches('v'))
-        .find(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()) && t.contains('.'))
+        .find(|t| numbers(t).is_some())
         .map(|t| t.chars().take(40).collect())
 }
 
@@ -156,7 +158,7 @@ fn exit_login(out: Option<Output>) -> Login {
 
 pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
     let Some(bin) = locator.find(agent.binary()) else {
-        return DetectedAgent { agent, installed: false, version: None, login: Login::Unknown, auth_methods: vec![] };
+        return DetectedAgent { agent, latest_version: None, installed: false, version: None, login: Login::Unknown, auth_methods: vec![] };
     };
     let version = run(locator, &bin, &["--version"]).await.and_then(|o| parse_version(&o.stdout));
     if agent == Agent::OpenCode {
@@ -173,7 +175,7 @@ pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
                 }
             }
         }
-        return DetectedAgent { agent, installed: true, version, login, auth_methods: if supported { vec![AuthKind::ApiKey] } else { vec![] } };
+        return DetectedAgent { agent, latest_version: None, installed: true, version, login, auth_methods: if supported { vec![AuthKind::ApiKey] } else { vec![] } };
     }
     let login = match agent {
         Agent::OpenCode => unreachable!(),
@@ -192,15 +194,85 @@ pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
     if agent != Agent::Agy {
         auth_methods.push(AuthKind::ApiKey);
     }
-    DetectedAgent { agent, installed: true, version, login, auth_methods }
+    DetectedAgent { agent, latest_version: None, installed: true, version, login, auth_methods }
+}
+
+fn numbers(text: &str) -> Option<[u32; 3]> {
+    let mut parts = text.split('.');
+    let mut result = [0; 3];
+    for n in &mut result {
+        let part = parts.next()?;
+        if part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        *n = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(result)
+}
+
+async fn version(locator: &AgentLocator, agent: Agent) -> Option<String> {
+    let out = run(locator, &locator.find(agent.binary())?, &["--version"]).await?;
+    if out.code != Some(0) { return None; }
+    let value = parse_version(&out.stdout)?;
+    numbers(&value)?;
+    Some(value)
+}
+
+/// Never pass a release tag, path or argument from the relay to a child.
+pub(crate) async fn update(locator: &AgentLocator, agent: Agent, timeout: Duration) -> Option<String> {
+    if cfg!(all(feature = "fake-relay", not(test))) { return None; }
+    let before = numbers(&version(locator, agent).await?)?;
+    let args: &[&str] = match agent {
+        Agent::ClaudeCode | Agent::Agy | Agent::Codex => &["update"],
+        // Only this OpenCode release has a tested permission adapter.
+        Agent::OpenCode if before < [2, 7, 0] => &["upgrade", "2.7.0"],
+        Agent::OpenCode => return None,
+    };
+    let mut cmd = locator.command(&locator.find(agent.binary())?);
+    cmd.args(args).current_dir(&locator.home).stdout(Stdio::null()).stderr(Stdio::null());
+    super::platform::own_process_group(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
+    let pid = child.id()?;
+    match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(Ok(status)) if status.success() => {}
+        Ok(Ok(_)) => return None,
+        _ => {
+            super::platform::kill_tree(pid, true);
+            let _ = child.wait().await;
+            return None;
+        }
+    }
+    let after = version(locator, agent).await?;
+    (numbers(&after)? > before && (agent != Agent::OpenCode || after == "2.7.0")).then_some(after)
+}
+
+async fn latest(agent: Agent) -> Option<String> {
+    let repo = match agent {
+        Agent::ClaudeCode => "anthropics/claude-code",
+        Agent::Codex => "openai/codex",
+        Agent::Agy => "google-antigravity/antigravity-cli",
+        Agent::OpenCode => return Some("2.7.0".into()),
+    };
+    if cfg!(any(test, feature = "fake-relay")) { return None; }
+    let client = reqwest::Client::builder().user_agent("DuckBot-Bridge").timeout(Duration::from_secs(3)).build().ok()?;
+    let release = client.get(format!("https://api.github.com/repos/{repo}/releases/latest"))
+        .send().await.ok()?.error_for_status().ok()?.json::<serde_json::Value>().await.ok()?;
+    let tag = release["tag_name"].as_str()?;
+    Some(tag.trim_start_matches("rust-").trim_start_matches('v').to_owned())
+}
+
+async fn check(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
+    let mut found = detect_one(locator, agent).await;
+    if let Some(current) = found.version.as_deref().and_then(numbers) {
+        found.latest_version = latest(agent).await.filter(|v| numbers(v).is_some_and(|n| n > current));
+    }
+    found
 }
 
 pub async fn detect_all(locator: &AgentLocator) -> Vec<DetectedAgent> {
     let (a, b, c, d) = tokio::join!(
-        detect_one(locator, Agent::ClaudeCode),
-        detect_one(locator, Agent::Codex),
-        detect_one(locator, Agent::Agy),
-        detect_one(locator, Agent::OpenCode)
+        check(locator, Agent::ClaudeCode),
+        check(locator, Agent::Codex),
+        check(locator, Agent::Agy),
+        check(locator, Agent::OpenCode)
     );
     vec![a, b, c, d]
 }
@@ -219,8 +291,46 @@ pub(crate) mod tests {
         path
     }
 
+    #[tokio::test]
+    async fn updater_checks_version_and_drops_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let locator = AgentLocator::new(vec![dir.path().into()], dir.path().into());
+        for (body, expected) in [
+            ("echo private >&2; exit 1", None),
+            ("exit 0", None),
+            ("while :; do :; done", None),
+            ("echo 2.0.0 > \"$HOME/new\"", Some("2.0.0")),
+        ] {
+            write_script(dir.path(), "codex", &format!(r#"
+                if [ "$*" = "--version" ]; then
+                    if [ -f "$HOME/new" ]; then echo 2.0.0; else echo 1.0.0; fi
+                    exit 0
+                fi
+                [ "$*" = update ] || exit 1
+                {body}"#));
+            assert_eq!(update(&locator, Agent::Codex, Duration::from_millis(250)).await.as_deref(), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn opencode_updates_only_to_the_tested_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let locator = AgentLocator::new(vec![dir.path().into()], dir.path().into());
+        write_script(dir.path(), "opencode", r#"
+            if [ "$*" = "--version" ]; then
+                if [ -f "$HOME/new" ]; then echo 2.7.0; else echo 2.6.9; fi
+            elif [ "$*" = "upgrade 2.7.0" ]; then echo updated >> "$HOME/new"; else exit 1; fi"#);
+        assert_eq!(check(&locator, Agent::OpenCode).await.latest_version.as_deref(), Some("2.7.0"));
+        assert_eq!(update(&locator, Agent::OpenCode, STATUS_TIMEOUT).await.as_deref(), Some("2.7.0"));
+        assert_eq!(check(&locator, Agent::OpenCode).await.latest_version, None);
+        assert_eq!(update(&locator, Agent::OpenCode, STATUS_TIMEOUT).await, None);
+        assert_eq!(std::fs::read_to_string(dir.path().join("new")).unwrap(), "updated\n");
+    }
+
     #[test]
     fn version_parsing() {
+        assert_eq!(parse_version(b"1.2.3/secret"), None);
+        assert_eq!(parse_version(b"v1.2.3-beta"), None);
         assert_eq!(parse_version(b"2.1.345 (Claude Code)\n").as_deref(), Some("2.1.345"));
         assert_eq!(parse_version(b"codex-cli 0.177.1").as_deref(), Some("0.177.1"));
         assert_eq!(parse_version(b"v1.5.29").as_deref(), Some("1.5.29"));

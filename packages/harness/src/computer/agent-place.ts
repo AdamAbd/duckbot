@@ -68,8 +68,9 @@ export async function claimAgent(db: D1Database, userId: string, id: string, age
   const result = await db
     .prepare(`UPDATE ${table} SET disabled_agents=json_set(disabled_agents, ?4, COALESCE(json_extract(disabled_agents, ?4),0)+1)
     WHERE id=?1 AND user_id=?2 ${table === "desktops" ? "AND revoked_at IS NULL" : ""}
-    AND json_extract(disabled_agents, ?3) IS NULL`)
-    .bind(id, userId, "$." + agent, "$.revision_" + agent)
+    AND json_extract(disabled_agents, ?3) IS NULL
+    AND (COALESCE(json_extract(disabled_agents, ?5||'.state'),'') NOT IN ('waiting','updating') OR json_extract(disabled_agents,?5||'.until') < unixepoch())`)
+    .bind(id, userId, "$." + agent, "$.revision_" + agent, "$.update_" + agent)
     .run();
   return result.meta.changes === 1;
 }
