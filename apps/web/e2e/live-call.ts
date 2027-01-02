@@ -94,7 +94,8 @@ export async function liveCall(
   b.clickButton("Not now");
   b.clickButton("Start a Live Call");
   b.clickButton("Start");
-  b.waitFor("!!window.join");
+  // The fake vendor runs in this process. A synchronous browser wait blocks its HTTP response.
+  await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
   if (surface === "web") expect(b.js("window.liveFields")).toEqual(["expiresAt", "model", "token"]);
   shot("B57B");
   b.js("window.join()??true");
