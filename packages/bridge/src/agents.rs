@@ -245,18 +245,18 @@ pub(crate) async fn update(locator: &AgentLocator, agent: Agent, timeout: Durati
 }
 
 async fn latest(agent: Agent) -> Option<String> {
-    let repo = match agent {
-        Agent::ClaudeCode => "anthropics/claude-code",
-        Agent::Codex => "openai/codex",
-        Agent::Agy => "google-antigravity/antigravity-cli",
+    // GitHub permits only 60 requests per hour and address. Use it only for the vendor without an npm package.
+    let (url, field) = match agent {
+        Agent::ClaudeCode => ("https://registry.npmjs.org/@anthropic-ai/claude-code/latest", "version"),
+        Agent::Codex => ("https://registry.npmjs.org/@openai/codex/latest", "version"),
+        Agent::Agy => ("https://api.github.com/repos/google-antigravity/antigravity-cli/releases/latest", "tag_name"),
         Agent::OpenCode => return Some("2.7.0".into()),
     };
     if cfg!(any(test, feature = "fake-relay")) { return None; }
     let client = reqwest::Client::builder().user_agent("DuckBot-Bridge").timeout(Duration::from_secs(3)).build().ok()?;
-    let release = client.get(format!("https://api.github.com/repos/{repo}/releases/latest"))
+    let release = client.get(url)
         .send().await.ok()?.error_for_status().ok()?.json::<serde_json::Value>().await.ok()?;
-    let tag = release["tag_name"].as_str()?;
-    Some(tag.trim_start_matches("rust-").trim_start_matches('v').to_owned())
+    Some(release[field].as_str()?.trim_start_matches('v').to_owned())
 }
 
 async fn check(locator: &AgentLocator, agent: Agent) -> DetectedAgent {

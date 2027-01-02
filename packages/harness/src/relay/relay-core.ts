@@ -968,6 +968,8 @@ export class RelayCore {
         this.p.now(),
         desktopId,
       );
+      // A Run can end without an event. Each check starts an update that still waits.
+      this.resumeUpdates(desktopId);
     }
     return r;
   }

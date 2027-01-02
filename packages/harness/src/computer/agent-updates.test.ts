@@ -64,7 +64,7 @@ it("uses only fixed cloud commands and needs a newer version from the installed 
   expect(calls).toEqual(Array(2).fill(["codex --version", "codex update >/dev/null 2>&1", "codex --version"]).flat());
 });
 
-it("checks public release tags without forwarding the installed version", async () => {
+it("checks the official package without forwarding the installed version", async () => {
   const item = {
     agent: "codex" as const,
     login: "unknown" as const,
@@ -76,9 +76,9 @@ it("checks public release tags without forwarding the installed version", async 
   await checkRelease(item, async (url) => {
     if (typeof url !== "string") throw new Error("Expected a release URL");
     calls.push(url);
-    return Response.json({ tag_name: "rust-v0.10.0" });
+    return Response.json({ version: "0.10.0" });
   });
-  expect(calls).toEqual(["https://api.github.com/repos/openai/codex/releases/latest"]);
+  expect(calls).toEqual(["https://registry.npmjs.org/@openai/codex/latest"]);
   expect(item).toMatchObject({ version: "0.9.0", latestVersion: "0.10.0" });
 });
 

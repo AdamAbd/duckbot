@@ -14,15 +14,16 @@ export async function checkRelease(item: DetectedAgent, read: typeof fetch) {
   const current = version(item.version);
   if (!current) return;
   item.version = current;
-  const repo = item.agent === "codex" ? "openai/codex" : "anthropics/claude-code";
-  const res = await read(`https://api.github.com/repos/${repo}/releases/latest`, {
+  // The official npm packages. GitHub permits only 60 requests per hour and address, and Workers share addresses.
+  const name = item.agent === "codex" ? "@openai/codex" : "@anthropic-ai/claude-code";
+  const res = await read(`https://registry.npmjs.org/${name}/latest`, {
     headers: { "User-Agent": "DuckBot" },
     signal: AbortSignal.timeout(4000),
-    redirect: "error",
+    redirect: "manual",
   });
   if (!res.ok) return;
-  const data = (await res.json()) as { tag_name?: unknown };
-  const latest = typeof data.tag_name === "string" ? version(data.tag_name) : null;
+  const data = (await res.json()) as { version?: unknown };
+  const latest = typeof data.version === "string" ? version(data.version) : null;
   if (latest && newer(latest, current)) item.latestVersion = latest;
 }
 

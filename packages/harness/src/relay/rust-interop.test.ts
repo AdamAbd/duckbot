@@ -534,6 +534,42 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     expect(t.relay.getDesktop(desktopId)?.agents[0]?.version).toBe("1.1.0");
   });
 
+  it("starts a waiting update on the next check when its Run ended without an event", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t, { protocol: 2 });
+    const installed = JSON.stringify({
+      agents: [
+        {
+          agent: "codex",
+          installed: true,
+          login: "signed_in",
+          authMethods: [],
+          version: "1.0.0",
+          latestVersion: "1.1.0",
+        },
+      ],
+    });
+    await answer(socket, t, "agents.detect", installed);
+    const first = t.relay.startSession("user:bot", desktopId, { runId: "run_first", agent: "codex" });
+    await answer(socket, t, "session.start", JSON.stringify({ runId: "run_first", branch: "b", worktree: "/w" }));
+    await first;
+    t.relay.updateAgent(desktopId, "codex", 0);
+    vi.useFakeTimers();
+    try {
+      // The Desktop does not answer Stop. The relay ends the Run itself.
+      const stop = t.relay.cancelRun("run_first", "user");
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(await stop).toMatchObject({ ok: false });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("waiting");
+    const check = t.relay.detect(desktopId);
+    await answer(socket, t, "agents.detect", installed);
+    await check;
+    expect(t.relay.getDesktop(desktopId)?.agents[0]?.updateState).toBe("updating");
+  });
+
   it("agents.detect result as agents.rs serializes it (no `version` when not installed)", async () => {
     const t = setup();
     const { socket, desktopId } = await handshake(t);

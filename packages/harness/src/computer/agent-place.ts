@@ -195,5 +195,5 @@ export async function assertAgentComputer(
   if (place.kind === "computer" && agentNeedsDesktop(agent))
     throw codedError("conflict", agent === "opencode" ? "OpenCode needs a Desktop." : "Antigravity needs a Desktop.");
   if (place.disabledAgents.includes(agent) || !(await claimAgent(db, userId, id, agent)))
-    throw codedError("conflict", "This coding agent is off. Choose another coding agent.");
+    throw codedError("conflict", "This coding agent is off or updating. Choose another coding agent.");
 }

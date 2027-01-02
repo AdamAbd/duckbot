@@ -607,7 +607,7 @@ Errors use fixed messages. No response contains the name of an inaccessible fold
 
 ### Version 2 Coding Agent updates
 
-After connection and on Refresh, Desktop checks installed versions and public vendor release tags.
+After connection and on Refresh, Desktop checks installed versions and the latest public release of each vendor.
 An optional `latestVersion` in `agents.detect` identifies a newer supported release.
 The relay keeps the update state and revision for each Desktop and Coding Agent.
 
