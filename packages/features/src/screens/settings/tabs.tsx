@@ -657,7 +657,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Email",
     description: "Email addresses for your Bots.",
     icon: Mail,
-    pages: [{ Page: EmailSection }],
+    pages: [
+      { Page: EmailSection, narrowTitle: "below", reads: ["add"] },
+      { Page: EmailSection, narrowTitle: "below", when: { view: "setup" }, title: "Set up email" },
+    ],
     settings: [{ label: "Allowed senders", words: ["Resend", "Cloudflare Email", "Bot address", "domain"] }],
   },
   {

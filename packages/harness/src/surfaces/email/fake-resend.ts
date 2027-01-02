@@ -3,13 +3,13 @@ export function fakeResend(): typeof fetch {
   return (async (url, init) => {
     const key = new Headers(init?.headers).get("authorization");
     if (key === "Bearer re_sending") return Response.json({ name: "restricted_api_key" }, { status: 401 });
-    const path = new URL(String(url)).pathname;
+    const path = new URL(url instanceof Request ? url.url : String(url)).pathname;
     if (path === "/emails") return Response.json({ id: crypto.randomUUID() });
     if (path === "/domains" && init?.method === "GET") return Response.json({ data: [], has_more: false });
     if (path.endsWith("/verify")) return Response.json({ object: "domain" });
     const name =
       path === "/domains"
-        ? JSON.parse(String(init?.body)).name
+        ? (JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { name: string }).name
         : atob(path.slice(9).replaceAll("-", "+").replaceAll("_", "/"));
     const id = btoa(name).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
     const status =

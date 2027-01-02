@@ -2,6 +2,7 @@ import { useApiClient, usePlatform } from "@duckbot/data";
 import { EmailDomain, type EmailConnection, type ConnectEmail } from "@duckbot/domain";
 import { AppLogo, Box, Button, copyText, Icon, ListSection, Text, toast, useIsMobile } from "@duckbot/ui";
 import { Check, CircleCheck, CircleAlert, Clock, Copy } from "lucide-react";
+import type { SettingsPageProps } from "../settings-tab";
 import { useState } from "react";
 import { errorMessage, MaskedField, TextField, useMaskedValue } from "../parts";
 import { FormDialog } from "../unsaved";
@@ -79,12 +80,22 @@ function Services({ connect }: { connect: () => void }) {
   );
 }
 
-export function EmailService({ connection, reload }: { connection?: EmailConnection; reload: () => Promise<unknown> }) {
+export function EmailService({
+  connection,
+  reload,
+  adding,
+  open,
+}: {
+  connection?: EmailConnection;
+  reload: () => Promise<unknown>;
+  adding: boolean;
+  open: SettingsPageProps["open"];
+}) {
   const api = useApiClient();
   const platform = usePlatform();
   const masked = useMaskedValue();
   const [domain, setDomain] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [step, setStep] = useState<"domain" | "key">("domain");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = async (input: ConnectEmail) => {
@@ -93,7 +104,7 @@ export function EmailService({ connection, reload }: { connection?: EmailConnect
     setError("");
     try {
       await api.changeEmailConnection(input);
-      setAdding(false);
+      setStep("domain");
       await reload();
     } catch (e) {
       const message = errorMessage(e, "Could not connect to Resend. Try again.");
@@ -106,6 +117,11 @@ export function EmailService({ connection, reload }: { connection?: EmailConnect
   const submit = () => {
     const parsed = EmailDomain.safeParse(domain);
     if (!parsed.success) return setError("Enter a domain such as mail.example.com.");
+    if (step === "domain") {
+      setError("");
+      setStep("key");
+      return;
+    }
     const key = masked.take();
     if (!key) return setError("Enter a Full access key.");
     void change({ action: "connect", domain: parsed.data, key });
@@ -116,45 +132,62 @@ export function EmailService({ connection, reload }: { connection?: EmailConnect
         {connection ? <Text>Resend is disconnected. Your Bots cannot send email.</Text> : null}
         <Services
           connect={() => {
-            setAdding(true);
+            open({ add: "resend" });
             setError("");
           }}
         />
         {adding ? (
           <FormDialog
             title="Connect Resend"
-            description="Duck Bot keeps the key in your Vault."
+            description={
+              step === "key" ? "Duck Bot keeps the key in your Vault." : "Use a subdomain to keep your inbox separate."
+            }
             unsaved={masked.typed || !!domain}
             onClose={() => {
               masked.take();
-              setAdding(false);
+              setStep("domain");
               setDomain("");
             }}
             primaryAction={{ label: "Continue", loading: busy, loadingLabel: "Connecting…", onAction: submit }}
           >
-            <MaskedField
-              id="resend-key"
-              label="Full access key"
-              placeholder="re_••••••••••••••••"
-              masked={masked}
-              autoFocus
-              disabled={busy}
-              onEnter={submit}
-              error={error}
-            />
-            <Text className="text-sm text-muted-foreground">Full access lets Bots read the email they receive.</Text>
-            <Button variant="link" size="sm" onClick={() => void platform.openExternal("https://resend.com/api-keys")}>
-              Make a key at Resend
-            </Button>
-            <TextField
-              id="email-domain"
-              label="Subdomain or domain"
-              placeholder="mail.example.com"
-              hint="Use a subdomain to keep your inbox separate."
-              value={domain}
-              onChange={setDomain}
-              onEnter={submit}
-            />
+            {step === "key" ? (
+              <>
+                {" "}
+                <MaskedField
+                  id="resend-key"
+                  label="Full access key"
+                  placeholder="re_••••••••••••••••"
+                  masked={masked}
+                  autoFocus
+                  disabled={busy}
+                  onEnter={submit}
+                  error={error}
+                />
+                {error ? null : (
+                  <Text className="text-sm text-muted-foreground">
+                    Full access lets Bots read the email they receive.
+                  </Text>
+                )}
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => void platform.openExternal("https://resend.com/api-keys")}
+                >
+                  Make a key at Resend
+                </Button>
+              </>
+            ) : (
+              <TextField
+                id="email-domain"
+                label="Subdomain or domain"
+                placeholder="mail.example.com"
+                autoFocus
+                error={error}
+                value={domain}
+                onChange={setDomain}
+                onEnter={submit}
+              />
+            )}{" "}
           </FormDialog>
         ) : null}
       </>

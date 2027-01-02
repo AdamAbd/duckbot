@@ -381,9 +381,10 @@ describe("Email with Resend", () => {
     a.waitText("Cloudflare Email");
     capture("choose");
     a.clickButton("Connect Resend");
+    a.fill("#email-domain", domain);
+    a.clickButton("Continue");
     a.waitText("Full access key");
     capture("key");
-    a.fill("#email-domain", domain);
     a.fill("#resend-key", "re_sending");
     a.clickButton("Continue");
     a.waitText("This key can only send.");

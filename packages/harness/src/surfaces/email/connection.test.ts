@@ -26,8 +26,9 @@ it("keeps verification on the server, stops after verification and refuses a sec
       },
       transport: (async (url) => {
         calls++;
-        if (String(url).includes("?")) return Response.json({ data: [{ id: "abc", name: "mail.example.com" }] });
-        if (String(url).endsWith("verify")) return Response.json({ id: "abc" });
+        if ((url instanceof Request ? url.url : String(url)).includes("?"))
+          return Response.json({ data: [{ id: "abc", name: "mail.example.com" }] });
+        if ((url instanceof Request ? url.url : String(url)).endsWith("verify")) return Response.json({ id: "abc" });
         return Response.json({
           id: "abc",
           name: "mail.example.com",
@@ -76,7 +77,7 @@ it("ends automatic checks after twelve attempts even when DNS never changes", as
     },
     transport: (async (url) =>
       Response.json(
-        String(url).includes("?")
+        (url instanceof Request ? url.url : String(url)).includes("?")
           ? { data: [], has_more: false }
           : { id: "dns", name: "mail.example.com", status: "pending", records: [] },
       )) as typeof fetch,

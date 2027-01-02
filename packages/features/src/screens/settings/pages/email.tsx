@@ -2,6 +2,7 @@ import { botCharacter } from "../../bots/contacts";
 import { useBots, useEmailSettings, useUpdateEmailSettings } from "@duckbot/data";
 import { EmailAddressText } from "@duckbot/domain";
 import { Box, Button, ListSection, Text, toast } from "@duckbot/ui";
+import type { SettingsPageProps } from "../settings-tab";
 import { useState } from "react";
 import { LoadFailure } from "../../desk/load-failure";
 import { CopyEmail, EmailService } from "./email-service";
@@ -10,11 +11,12 @@ import { DuckAvatar, Icon } from "@duckbot/ui";
 import { LoadingRows, TextField, errorMessage, failedToLoad } from "../parts";
 import { FormDialog } from "../unsaved";
 
-export function EmailSection() {
+export function EmailSection({ open, params }: SettingsPageProps) {
   const bots = useBots();
   const email = useEmailSettings();
   const update = useUpdateEmailSettings();
-  const [adding, setAdding] = useState(false);
+  const adding = params["add"] === "sender";
+  const setup = params["view"] === "setup";
   const [removing, setRemoving] = useState<string | null>(null);
   if (failedToLoad(email)) return <LoadFailure subject="your email settings" onRetry={() => email.refetch()} />;
   if (!email.data) return <LoadingRows />;
@@ -28,9 +30,40 @@ export function EmailSection() {
     );
   };
 
+  const pending = data.connection?.status === "waiting" || data.connection?.status === "failed";
+  const service = (
+    <EmailService
+      connection={data.connection}
+      adding={params["add"] === "resend"}
+      open={open}
+      reload={async () => {
+        const next = await email.refetch();
+        const state = next.data?.connection?.status;
+        open(state === "waiting" || state === "failed" ? { view: "setup" } : {}, { replace: true });
+      }}
+    />
+  );
+  if (setup && pending) return <Box className="flex flex-col gap-5">{service}</Box>;
   return (
     <Box className="flex flex-col gap-5">
-      <EmailService connection={data.connection} reload={() => email.refetch()} />
+      {pending ? (
+        <ListSection
+          items={[
+            {
+              id: "setup",
+              title: "Set up email",
+              description:
+                data.connection?.status === "failed"
+                  ? "Verification failed. Check the records and try again."
+                  : data.connection?.domain,
+              onSelect: () => open({ view: "setup" }),
+              chevron: true,
+            },
+          ]}
+        />
+      ) : (
+        service
+      )}
       {data.addresses.length ? (
         <ListSection
           legend="Bot addresses"
@@ -60,7 +93,7 @@ export function EmailSection() {
             disabled={update.isPending}
             onClick={() => {
               setRemoving(null);
-              setAdding(true);
+              open({ add: "sender" });
             }}
           >
             <Icon as={Plus} />
@@ -97,10 +130,10 @@ export function EmailSection() {
       />
       {adding ? (
         <AddSenderDialog
-          onClose={() => setAdding(false)}
+          onClose={() => open({}, { replace: true })}
           onAdd={async (address) => {
             await update.mutateAsync({ allowedSenders: [...extra, address] });
-            setAdding(false);
+            open({}, { replace: true });
           }}
         />
       ) : null}
@@ -139,6 +172,7 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
       <TextField
         id="sender"
         label="Email address"
+        placeholder="sam@example.com"
         autoFocus
         value={value}
         error={error}

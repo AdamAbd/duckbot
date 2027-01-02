@@ -4,7 +4,7 @@ import { connectDomain } from "./resend";
 it("requires Full access before connecting a domain and hides the vendor error", async () => {
   const requests: string[] = [];
   const fake = (async (url, init) => {
-    requests.push(String(url));
+    requests.push(url instanceof Request ? url.url : String(url));
     expect(init?.redirect).toBe("manual");
     expect(init?.signal).toBeDefined();
     return Response.json({ name: "restricted_api_key", message: "re_private" }, { status: 401 });
@@ -26,7 +26,7 @@ it("reuses a domain on a later page and preserves DNS values", async () => {
   };
   const calls: string[] = [];
   const fake = (async (url, init) => {
-    calls.push(init?.method + " " + url);
+    calls.push(init?.method + " " + (url instanceof Request ? url.url : String(url)));
     return Response.json(
       [
         { data: [{ id: "one", name: "example.org" }], has_more: true },
@@ -58,7 +58,7 @@ it("keeps the same idempotency key on an approved send retry", async () => {
   const sender = resendSender({
     apiKey: "re_private",
     fetch: (async (url, init) => {
-      expect(String(url)).toBe("https://api.resend.com/emails");
+      expect(url instanceof Request ? url.url : String(url)).toBe("https://api.resend.com/emails");
       ids.push(new Headers(init?.headers).get("Idempotency-Key") ?? "");
       return Response.json({ id: "sent" });
     }) as typeof fetch,
