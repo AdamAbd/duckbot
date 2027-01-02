@@ -24,6 +24,7 @@ function checkRelease(archive, pin, publicKey) {
     if (version !== pin.version || !/^\d+\.\d+\.\d+$/.test(version) || typeof version !== "string") return refused;
     if (!Array.isArray(files) || !files.length || files.length > 10000) return refused;
     const canonical = [];
+    const contents = new Map();
     let offset = 68 + size;
     let previous = "";
     for (const { path, length, sha256 } of files) {
@@ -32,6 +33,7 @@ function checkRelease(archive, pin, publicKey) {
         return refused;
       if (!Number.isSafeInteger(length) || length < 0 || length > archive.length - offset) return refused;
       if (digest(archive.subarray(offset, offset + length)) !== sha256) return refused;
+      contents.set(path, archive.subarray(offset, offset + length));
       canonical.push({ path, length, sha256 });
       previous = path;
       offset += length;
@@ -39,6 +41,9 @@ function checkRelease(archive, pin, publicKey) {
     if (offset !== archive.length || !manifest.equals(Buffer.from(JSON.stringify({ version, files: canonical }))))
       return refused;
     return {
+      files: contents,
+      digest: pin.digest,
+      version,
       output: "\n  Duck Bot " + version + " · signature is good",
     };
   } catch {
@@ -66,13 +71,14 @@ function readBounded(name, limit) {
 }
 
 function deploy(args) {
-  if (args.length) return { error: "Usage: duckbot deploy" };
+  if (args.length > 1 || (args.length && !["--resume", "--new"].includes(args[0])))
+    return { error: "Usage: duckbot deploy" };
   if (!key) return { error: "No release public key is pinned. Installation stopped." };
   try {
     const pin = JSON.parse(readBounded("pin.json", 1024).toString());
     const result = checkRelease(readBounded("server.bin", maxArchive), pin, createPublicKey(key));
     if (result.error) return result;
-    return require("./terminal.cjs").startCheck(result.output);
+    return require("./terminal.cjs").startCheck(result.output, undefined, result, args[0]);
   } catch {
     return refused;
   }

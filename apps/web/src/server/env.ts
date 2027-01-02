@@ -3,6 +3,7 @@ import type { HarnessEnv } from "@duckbot/harness";
 
 /** Bindings of the web Worker (cloudflare.config.ts). Secrets are optional in development. */
 export interface WebEnv extends HarnessEnv {
+  OWNER_SETUP?: "pending";
   RELEASE_VERSION: string;
   TRUSTED_ORIGINS?: string;
   DISABLED_COMPUTER_CAPABILITIES?: string;

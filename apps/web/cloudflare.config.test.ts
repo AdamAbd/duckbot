@@ -98,3 +98,13 @@ it("requires an explicit opt-out before removing FCM from an existing operator W
   vi.stubEnv("DUCKBOT_FCM_PROJECT_ID", "test-app");
   expect(() => production()).toThrow("DUCKBOT_FCM");
 });
+
+it("includes every production binding for an installer server with Web Push and Vectorize", async () => {
+  const { bindings } = await import("../../packages/cli/worker.cjs");
+  vi.stubEnv("DUCKBOT_VECTORIZE", "on");
+  const config = production("north");
+  const names = bindings(config, { installationId: "north", resourceIds: {} }, "https://server.example")
+    .map(({ name }: { name: string }) => name)
+    .sort();
+  expect(names).toEqual([...Object.keys(config.env), "OWNER_SETUP"].sort());
+});

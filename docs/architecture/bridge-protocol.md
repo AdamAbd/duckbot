@@ -198,7 +198,7 @@ Closed list. Both versions support these commands: `agents.detect`, `session.sta
 
 ### 6.1 `agents.detect`
 
-`deadlineMs`: 10000. Payload: `{}`.
+`deadlineMs`: 15000. Payload: `{}`.
 
 Result payload:
 
@@ -572,7 +572,7 @@ Version 2 reserves these command names.
 | --- | --- |
 | Remote access | `view.start`, `view.control`, `view.end`, `trust.revoke` |
 | Wake | `desktop.wake` |
-| Coding Agents | `agents.install`, `agents.update`, `agents.signIn` |
+| Coding Agents | `agents.install`, `agents.signIn` |
 
 The relay and Desktop refuse each reserved command with `command_disabled` on version 2.
 On version 1 these names return `unknown_command`. Other unknown names return `unknown_command` on both versions.
@@ -604,3 +604,29 @@ Only a local yes or existing access can prepare a commit. A command alone cannot
 Desktop checks the identity and expiry again. The command returns the folder list within 10 seconds.
 A folder with inherited access carries the root path in `inheritedFrom`. Removing the root also removes inherited entries.
 Errors use fixed messages. No response contains the name of an inaccessible folder.
+
+### Version 2 Coding Agent updates
+
+After connection and on Refresh, Desktop checks installed versions and the latest public release of each vendor.
+An optional `latestVersion` in `agents.detect` identifies a newer supported release.
+The relay keeps the update state and revision for each Desktop and Coding Agent.
+
+The User selects Update in Settings. The server checks the account and the revision.
+The relay reserves the Coding Agent before it waits for active Runs.
+A repeated request with the same revision cannot start another update.
+The relay sends `agents.update` only after the last Run ends. The deadline is 135 seconds.
+The payload must contain only `agent`. Desktop checks the ID and rejects additional fields.
+Desktop checks for starting and active Runs again. A new Run cannot start during the update.
+
+| ID | Fixed command on Desktop |
+| --- | --- |
+| `claude-code` | `claude update` |
+| `codex` | `codex update` |
+| `agy` | `agy update` |
+| `opencode` | `opencode upgrade 2.7.0` for earlier versions only |
+
+Desktop uses the local executable and the clean environment. It discards the output and stops the process tree after 120 seconds.
+A successful result contains only `version`, from a new version check. The version must increase.
+On failure, Settings keeps the last confirmed version and shows Try again.
+Duck Bot cannot undo file changes that a vendor makes before failure. Refresh reads the installed version again.
+A cloud Computer uses the same fixed Claude Code and Codex commands through Instabox.

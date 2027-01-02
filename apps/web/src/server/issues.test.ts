@@ -47,3 +47,19 @@ it("reports the page exception through the safe logger and keeps the 500 page", 
   expect(sink).toHaveBeenCalledWith(expect.stringContaining("page.failed"), expect.any(Error));
   expect(JSON.stringify(sink.mock.calls)).not.toContain("-sample");
 });
+
+it("closes only installer servers before owner setup", async () => {
+  const { env } = await import("./env");
+  const sink = vi.spyOn(console, "error").mockImplementation(() => {});
+  const paths = ["/api/auth/sign-up/email", "/api/auth/sign-in/email", "/api/owner", "/ws/chat", "/"];
+  try {
+    Object.assign(env, { OWNER_SETUP: "pending" });
+    for (const path of paths) {
+      expect((await worker.fetch(new Request("https://example.test" + path))).status).toBe(403);
+    }
+    expect(sink).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(env, "OWNER_SETUP");
+  }
+  expect((await worker.fetch(new Request("https://example.test/"))).status).toBe(500);
+});

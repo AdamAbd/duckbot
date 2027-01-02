@@ -798,6 +798,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       onEnded: async (run) => {
         logEvent("info", "coding.activity", { userId, botId, runId: run.id, status: run.status });
         void this.logActivity({ kind: "tool", ...codingActivity(run) }).catch(() => undefined);
+        if (run.computerId && run.agent) await (await this.hub()).updateCloudAgent(run.computerId, run.agent);
       },
     });
     return this.codingManager;

@@ -1,7 +1,7 @@
 import { handleScreen } from "#/server/screen";
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, hubStub, listBots, forEachBot } from "#/server/bots";
-import { agentNeedsDesktop, ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
+import { agentNeedsDesktop, ComputerAction, EditComputer, computerRunPath, type ComputerView } from "@duckbot/domain";
 import { env } from "#/server/env";
 import {
   assertAgentUnused,
@@ -13,6 +13,16 @@ import {
 } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
+
+/** A Run can end without an event. Refresh starts an update that still waits for it. */
+async function resumeWaiting(userId: string, view: ComputerView) {
+  const waiting = view.agents.filter((a) => a.updateState === "waiting");
+  if (view.computer && view.status === "running" && waiting.length) {
+    const hub = await hubStub(userId);
+    for (const { agent } of waiting) await hub.updateCloudAgent(view.computer.id, agent);
+  }
+  return view;
+}
 
 /** Settings > Computers: Desktops and the Computer (Instabox, BYOK). */
 export const Route = createFileRoute("/api/computers")({
@@ -37,6 +47,20 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, ComputerAction);
           if (input instanceof Response) return input;
+          if (input.action === "update-agent") {
+            const { id, agent, revision } = input;
+            const view = await computersView(s.userId);
+            const desktop = view.desktops.find((d) => d.id === id);
+            const box = view.sandboxes?.find((b) => b.computer?.id === id);
+            const item = (desktop ?? box)?.agents.find((a) => a.agent === agent && a.installed);
+            if (!item) return apiError("not_found", "Coding Agent not found");
+            if (!item.latestVersion) return apiError("conflict", "Check for updates again.");
+            const accepted = desktop
+              ? await relayStub(s.userId).updateAgent(id, agent, revision)
+              : box?.status === "running" && (await (await hubStub(s.userId)).updateCloudAgent(id, agent, revision));
+            if (!accepted) return apiError("conflict", "Check for updates again.");
+            return json(view.computer);
+          }
           if (input.action === "add-agent" || input.action === "remove-agent") {
             const { id, agent } = input;
             const view = await computersView(s.userId);
@@ -113,7 +137,7 @@ export const Route = createFileRoute("/api/computers")({
               case "pause":
                 return json(await service.pause());
               case "detect":
-                return json(await service.detect(input.wake));
+                return json(await resumeWaiting(s.userId, await service.detect(input.wake)));
             }
           } catch (error) {
             if (error instanceof InstaboxError) {

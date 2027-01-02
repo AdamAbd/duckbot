@@ -38,13 +38,13 @@ import {
   ListSection,
   SectionHeader,
   Text,
-  useRetry,
 } from "@duckbot/ui";
 import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, KeyRound, Monitor, Pencil, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
+import { useCheckAgents } from "../../computer/agent-updates";
 import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
@@ -61,7 +61,7 @@ const refreshIcon = <Icon as={RefreshCw} />;
 
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
-  const refresh = useRetry(useRefreshAgentAssignments());
+  const refresh = useCheckAgents(computers.data, useRefreshAgentAssignments());
   useHeaderAction({
     label: "Refresh",
     media: refreshIcon,
