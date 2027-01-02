@@ -262,9 +262,9 @@ OD-11.6 controls voice briefings, Apple Watch, and CarPlay. They do not block th
 
 ### Current state
 
-- `SurfaceKind` is a fixed list: `delegation`, `group`, `channel`, and `email`. No adapter interface exists.
-- Email rejects a repeated message ID. The Composio Trigger webhook starts one Run for each Trigger and event ID.
-- Outbound messages have no retry queue.
+- Email uses the [messaging adapter](../architecture/harness.md#messaging-surfaces). Other messaging Surfaces can use the same interface.
+- Email and Composio Triggers use the same check for repeated events.
+- A temporary rate refusal from Resend permits two more attempts. Desk shows the final failure.
 
 ### Design
 

@@ -190,6 +190,17 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 - See [routes.md](./routes.md) for the canonical route table shared across web, Desktop, and mobile.
 - Text Surfaces outside the app (email in Phase 2, messaging apps in Phase 3+) use adapters. Each adapter converts inbound messages into standard Bot work turns.
 
+### Messaging Surfaces
+
+- The adapter checks the identity, reads a message, supplies the Approval summary and sends the approved message.
+- Each send tool uses the Policy Gate, `ApprovalStore` and the same Secret redaction as chat.
+- Email saves the message ID and Run ID in D1 before it calls the Bot.
+- The Bot uses the Run ID as a unique key for messages and Composio Trigger events.
+- On repeat delivery, the Bot can recover a running record without a turn. It never repeats a started turn.
+- Resend can refuse a message because too many requests arrived. Duck Bot then waits one second and two seconds before the next attempts.
+- A longer provider delay takes priority. A delay above five seconds ends the attempts.
+- Duck Bot never sends again after an uncertain result. Desk shows a failure or asks the User to check delivery.
+
 ### Shell and Calm UI Layout
 
 Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#mobile-tab-bar) in place of the Sidebar:

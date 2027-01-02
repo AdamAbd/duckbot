@@ -238,7 +238,13 @@ import { decideGroupBots, selectInBackground } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
 import { Delegations, isTraceRun, type PeerBot } from "../team/delegation";
 import { hashReportToken, newReportToken, renderReportHtml, REPORT_PATH, reportR2Key } from "../team/report";
-import type { StartSurfaceRunInput, StartSurfaceRunResult, StoredSurface, SurfaceRunEvent } from "../team/surface";
+import type {
+  StartSurfaceRunInput,
+  StartSurfaceRunResult,
+  StoredSurface,
+  SurfaceKind,
+  SurfaceRunEvent,
+} from "../team/surface";
 import { teamTools, type TeamPort } from "../team/tools";
 import { emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
 
@@ -386,8 +392,6 @@ export class BotAgent extends Agent<HarnessEnv> {
   private readonly backgroundRequests = new Map<string, string>();
   /** In memory only: the stored tool result already has the answer for each later turn. */
   private unreadAnswers: UnreadSecretAnswer[] = [];
-  /** Email Runs that start now, by Run id. In memory only: two deliveries can come at the same time. */
-  private readonly emailStarts = new Map<string, Promise<StartSurfaceRunResult>>();
   private proactivityEngine: Proactivity | null = null;
   private codingManager: CodingRunManager | null = null;
   private delegationEngine: Delegations | null = null;
@@ -625,7 +629,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       isAccountOn: async (app, accountId) =>
         triggerAccounts(await this.findAppAccounts({ app }))?.accounts.some((a) => a.id === accountId) ?? false,
-      hasTurn: (runId) => this.turnRowsOf(runId).length > 0,
+      hasTurn: (runId) =>
+        !!this.db.select({ id: schema.turns.runId }).from(schema.turns).where(eq(schema.turns.runId, runId)).get(),
       invalidateTriggerRoutes: async () => (await this.hub()).invalidateTriggerRoutes(botId),
       saveTriggerRoutes: async (version, rows) => (await this.hub()).saveTriggerRoutes(botId, version, rows),
       accountsOfOldTriggers: async (triggers) => (await this.hub()).accountsOfOldTriggers(triggers),
@@ -2893,6 +2898,19 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (email.domain) {
       tools.push(
         ...emailTools({
+          failed: async (result, ctx) => {
+            await (
+              await this.hub()
+            ).putDeskItem({
+              type: "routine",
+              state: "resolved",
+              refId: `email_failure_${crypto.randomUUID()}`,
+              botId: this.ids.botId,
+              title: result.status === "uncertain" ? "Email delivery is uncertain" : "Email was not sent",
+              body: result.message,
+              meta: { source: "Email", threadId: ctx.threadId },
+            });
+          },
           send: (input, ctx) =>
             sendBotEmail(
               {
@@ -2900,6 +2918,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 kv: this.env.KV,
                 domain: email.domain,
                 sender: emailSenderFor(this.env, ctx.resolveSecret),
+                signal: ctx.signal,
                 sent: (start) => void this.keepAliveWhile(() => measureService(this.env.DB, "Email", start)),
               },
               {
@@ -4909,9 +4928,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** The Surface Run record of a turn chain (delegation, Group, or Channel), if any. */
-  private surfaceOf(
-    runId: string,
-  ): { kind: "delegation" | "group" | "channel" | "email"; targetId: string; stored: StoredSurface } | null {
+  private surfaceOf(runId: string): {
+    kind: SurfaceKind;
+    targetId: string;
+    stored: StoredSurface;
+  } | null {
     const root = this.rootRunId(runId);
     const row = this.db.select().from(schema.surfaceRuns).where(eq(schema.surfaceRuns.rootRunId, root)).get();
     if (!row) return null;
@@ -4936,7 +4957,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { userId, botId } = this.ids;
     const send = async () => {
       // M8 email Runs report on Desk (proactivity engine); the reply is the `send_email` tool.
-      if (surface.kind === "email") return;
+      if (surface.kind === "email" || surface.kind === "messaging") return;
       if (surface.kind === "delegation") {
         const from = (surface.stored.meta as { fromBotId?: unknown }).fromBotId;
         if (typeof from !== "string") return;
@@ -5012,18 +5033,9 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   async startSurfaceRun(input: StartSurfaceRunInput): Promise<StartSurfaceRunResult> {
     const { runId } = input;
-    if (!input.email || !runId || this.deletion) return this.beginSurfaceRun(input);
-    const starting = this.emailStarts.get(runId);
-    if (starting) {
-      const result = await starting;
-      return result.status === "started" ? { ...result, repeated: true } : result;
-    }
-    if (this.surfaceOf(runId)) return { status: "started", runId, repeated: true };
-    // A Run row without its Surface Run: the Bot stopped before the turn began, so nothing worked.
-    this.db.delete(schema.runs).where(eq(schema.runs.id, runId)).run();
-    const start = this.beginSurfaceRun(input).finally(() => this.emailStarts.delete(runId));
-    this.emailStarts.set(runId, start);
-    return start;
+    if ((input.kind !== "email" && input.kind !== "messaging") || !runId || this.deletion)
+      return this.beginSurfaceRun(input);
+    return this.proactivity().startEvent(runId, () => this.beginSurfaceRun(input));
   }
 
   private async beginSurfaceRun(input: StartSurfaceRunInput): Promise<StartSurfaceRunResult> {
@@ -5040,7 +5052,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       return { status: "paused", runId: input.runId ?? "" };
     }
     const result = await this.proactivity().startRun({
-      origin: input.kind,
+      origin: input.kind === "messaging" ? "trigger" : input.kind,
       prompt: input.prompt,
       threadId: input.email ? DEFAULT_THREAD_ID : input.threadId,
       ...(input.runId ? { runId: input.runId } : {}),
@@ -5126,7 +5138,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   private async isWanted(runId: string): Promise<boolean> {
     const surface = this.surfaceOf(this.coding().get(runId)?.turnRunId ?? runId);
-    if (!surface || surface.kind === "email") return true;
+    if (!surface || surface.kind === "email" || surface.kind === "messaging") return true;
     if (surface.kind === "delegation") {
       const { fromBotId } = surface.stored.meta as { fromBotId?: unknown };
       return typeof fromBotId !== "string" || (await this.peerStub(fromBotId)).isHandoffWanted(surface.targetId);

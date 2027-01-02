@@ -1,3 +1,5 @@
+import { eventRunId } from "../surfaces/messaging";
+import type { StartSurfaceRunResult } from "../team/surface";
 import {
   appConnectionType,
   appName,
@@ -142,13 +144,6 @@ const STATE = {
   /** Each Trigger from before #235 got its account, or nobody knows it. */
   triggerAccounts: "proactivity.triggerAccounts",
 } as const;
-
-/** The same Trigger and event always get the same Run. The ID of the event is text from outside, so it is hashed. */
-async function eventRunId(triggerId: string, eventId: string): Promise<string> {
-  const key = new TextEncoder().encode(JSON.stringify([triggerId, eventId]));
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", key));
-  return `run_${[...hash].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-}
 
 export class ProactivityLimitError extends Error {
   constructor(message: string) {
@@ -1339,8 +1334,31 @@ export class Proactivity {
     return !!match && !!(await this.p.isAccountOn?.(key, account));
   }
 
-  /** Runs of events that start now, so a second delivery at the same time does not see them as lost. */
-  private readonly eventStarts = new Set<string>();
+  private readonly eventStarts = new Map<string, Promise<StartSurfaceRunResult>>();
+
+  /** The Run primary key is the durable claim. Only an interrupted start has no turn on redelivery. */
+  async startEvent(
+    runId: string,
+    start: () => Promise<StartSurfaceRunResult>,
+    acceptNew = true,
+  ): Promise<StartSurfaceRunResult> {
+    const known = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
+    const starting = this.eventStarts.get(runId);
+    // A Usage warning can itself wait for the repeated webhook. A saved claim needs no wait.
+    if (starting && known) return { status: "started", runId, repeated: true };
+    if (starting) {
+      const result = await starting;
+      return result.status === "started" ? { ...result, repeated: true } : result;
+    }
+    if (known) {
+      if (known.status !== "running" || this.p.hasTurn?.(runId) !== false)
+        return { status: "started", runId, repeated: true };
+      this.db.delete(schema.runs).where(eq(schema.runs.id, runId)).run();
+    } else if (!acceptNew) return { status: "paused", runId };
+    const pending = start().finally(() => this.eventStarts.delete(runId));
+    this.eventStarts.set(runId, pending);
+    return pending;
+  }
 
   /**
    * A verified Composio event: start one Run per matching active Trigger (debounced per source). Only a Trigger of the
@@ -1370,33 +1388,28 @@ export class Proactivity {
         .where(and(wakes, eq(triggers.id, id)))
         .get();
       if (!t) continue;
-      const known = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
-      if (known) {
-        const lost = known.status === "running" && !this.eventStarts.has(runId) && this.p.hasTurn?.(runId) === false;
-        if (!lost) continue;
-        // The Bot stopped before the turn began, so nothing worked.
-        this.db.delete(schema.runs).where(eq(schema.runs.id, runId)).run();
-      } else {
-        const last = t.lastFiredAt === null ? null : new Date(t.lastFiredAt);
-        if (!shouldFireTrigger(last, this.now(), t.debounceMs)) continue;
-      }
+      const last = t.lastFiredAt === null ? null : new Date(t.lastFiredAt);
       const data = JSON.stringify(event.data).slice(0, 4000);
       const prompt = `${t.prompt}\n\nEvent: ${event.event} from ${event.app}.\nData: ${data}`;
-      this.eventStarts.add(runId);
       // No `await` comes between the checks above and the Run row.
-      const result = await this.startRunIn(
-        timezone,
-        { runId, origin: "trigger", triggerId: id, prompt },
-        () => this.db.update(triggers).set({ lastFiredAt: this.now().getTime() }).where(eq(triggers.id, id)).run(),
-        async () =>
-          !!(await this.p.isAccountOn?.(app, account)) &&
-          !!this.db
-            .select({ id: triggers.id })
-            .from(triggers)
-            .where(and(wakes, eq(triggers.id, id)))
-            .get(),
-      ).finally(() => this.eventStarts.delete(runId));
-      if (result.status === "started") started.push(result.runId);
+      const result = await this.startEvent(
+        runId,
+        () =>
+          this.startRunIn(
+            timezone,
+            { runId, origin: "trigger", triggerId: id, prompt },
+            () => this.db.update(triggers).set({ lastFiredAt: this.now().getTime() }).where(eq(triggers.id, id)).run(),
+            async () =>
+              !!(await this.p.isAccountOn?.(app, account)) &&
+              !!this.db
+                .select({ id: triggers.id })
+                .from(triggers)
+                .where(and(wakes, eq(triggers.id, id)))
+                .get(),
+          ),
+        shouldFireTrigger(last, this.now(), t.debounceMs),
+      );
+      if (result.status === "started" && !result.repeated) started.push(result.runId);
     }
     return started;
   }

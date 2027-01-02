@@ -1,3 +1,5 @@
+import { receiveMessage, messagingTool } from "../messaging";
+import { registerToolProvider, unregisterToolProvider, type ToolRuntime } from "../../tools";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -145,6 +147,9 @@ class World {
     });
   }
 
+  connectEmail(send: () => Promise<{ messageId: string }>) {
+    Object.assign(this.env, { EMAIL_DOMAIN: "duckbot.test", EMAIL_PROVIDER: "cloudflare", EMAIL: { send } });
+  }
   private storage(id: BotId) {
     if (!this.storages.has(id)) this.storages.set(id, fakeDoStorage());
     return this.storages.get(id)!;
@@ -305,17 +310,19 @@ describe("the next delivery of an email", () => {
     expect(await w.cards("bot_a")).toHaveLength(1);
   });
 
-  it("starts one Run when two deliveries come at the same time", async () => {
+  it("starts one Run when three deliveries come at the same time", async () => {
     const w = new World();
     const bot = w.bot("bot_a");
     await bot.updateSettings({ runLimit: { ...(await bot.getSettings()).runLimit, runsPerDay: 1 } });
     let answer = () => {};
     w.deskHangs = new Promise((resolve) => (answer = resolve));
-    const both = [w.deliver("bot_a"), w.deliver("bot_a")];
+    const deliveries = [w.deliver("bot_a"), w.deliver("bot_a"), w.deliver("bot_a")];
     await settle();
     answer();
-    expect((await Promise.all(both)).map((r) => r.status).sort()).toEqual(["duplicate", "started"]);
+    expect((await Promise.all(deliveries)).map((r) => r.status).sort()).toEqual(["duplicate", "duplicate", "started"]);
     await w.ended("bot_a");
+    w.restart("bot_a");
+    expect((await w.deliver("bot_a")).status).toBe("duplicate");
     expect(await w.cards("bot_a")).toHaveLength(1);
   });
 
@@ -422,4 +429,76 @@ describe("Desk and the Approval of an email Run", () => {
     await vi.waitFor(() => expect(onDesk().slice(1)).toEqual([["routine", runId]]));
     expect(w.turns("bot_a")).toEqual(["done", "done"]);
   });
+});
+
+it("starts one Run for a fifth Surface across concurrent delivery and a restart", async () => {
+  const w = new World();
+  const send = vi.fn(async (_input: { text: string }, ctx: ToolRuntime) => {
+    ctx.ledger.add("synthetic-private-value");
+    return "Receipt synthetic-private-value";
+  });
+  const adapter = {
+    name: "fake",
+    identity: async (sender: string) => (sender === "linked" ? { userId: "user_1", botId: "bot_a" } : null),
+    receive: async () => ({
+      eventId: "event-1",
+      threadId: "fake-thread",
+      targetId: "fake-chat",
+      prompt: '/tool send_fake {"text":"Hello"}',
+      systemPrompt: "",
+      meta: {},
+    }),
+    approval: (input: { text: string }) => `Send ${input.text}`,
+    send,
+  };
+  const tool = messagingTool(adapter, {
+    name: "send_fake",
+    label: () => "Send a message",
+    description: "Reply to the fake Surface.",
+    inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  });
+  registerToolProvider("fake", () => [tool]);
+  try {
+    await w.bot("bot_a").updatePolicy({ preset: "act-freely" });
+    const deliver = (sender: string) => receiveMessage(adapter, sender, w.port);
+    expect(await deliver("other")).toBeNull();
+    const results = await Promise.all([deliver("linked"), deliver("linked"), deliver("linked")]);
+    expect(results.filter((r) => r && "repeated" in r && r.repeated)).toHaveLength(2);
+    await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["waiting"]));
+    expect(send).not.toHaveBeenCalled();
+    w.restart("bot_a");
+    expect(await deliver("linked")).toMatchObject({ repeated: true });
+    const bot = w.bot("bot_a");
+    const [card] = await bot.listApprovals("pending");
+    expect(card).toMatchObject({ summary: "Send Hello", toolName: "send_fake" });
+    await bot.resolveApproval(card!.id, true);
+    await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["done", "done"]));
+    expect(send).toHaveBeenCalledTimes(1);
+    const messages = JSON.stringify(await bot.listMessages("fake-thread"));
+    expect(messages).toContain("Receipt [secret]");
+    expect(messages).not.toContain("synthetic-private-value");
+  } finally {
+    unregisterToolProvider("fake");
+  }
+});
+
+it("shows an uncertain send on Desk without sending again or exposing the message", async () => {
+  const w = new World();
+  const send = vi.fn(async () => {
+    throw new Error("lost response for someone@example.com");
+  });
+  w.connectEmail(send);
+  const bot = w.bot("bot_a");
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  const input = { to: "someone@example.com", subject: "Report", body: "Private reply" };
+  await w.deliver("bot_a", { body: `/tool send_email ${JSON.stringify(input)}` });
+  await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["waiting"]));
+  expect(send).not.toHaveBeenCalled();
+  const [card] = await bot.listApprovals("pending");
+  await bot.resolveApproval(card!.id, true);
+  await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["done", "done"]));
+  expect(send).toHaveBeenCalledTimes(1);
+  const notice = w.desk.find((item) => item.title === "Email delivery is uncertain");
+  expect(notice?.body).toContain("Check");
+  expect(JSON.stringify(notice)).not.toMatch(/someone@|Private reply/);
 });

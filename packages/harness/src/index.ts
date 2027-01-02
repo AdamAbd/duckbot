@@ -78,6 +78,13 @@ export {
 export { parseClientFrame, SESSION_HEADER, SYNC_EVENTS, SYNC_FRAME_TYPE } from "./surfaces/ws-hub";
 export * from "./surfaces/email";
 export {
+  messagingTool,
+  receiveMessage,
+  deliverMessage,
+  TemporaryRefusal,
+  type MessagingAdapter,
+} from "./surfaces/messaging";
+export {
   collectTools,
   registerToolProvider,
   unregisterToolProvider,

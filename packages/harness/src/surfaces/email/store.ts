@@ -1,3 +1,4 @@
+import { deliverMessage, TemporaryRefusal } from "../messaging";
 import {
   botEmailAddress,
   EMAIL_DAILY_LIMIT_CODE,
@@ -7,7 +8,7 @@ import {
 } from "@duckbot/domain";
 import { logEvent } from "../../observability/log";
 import type { EmailOwner, EmailThreadRef, InboundEmailPort } from "./inbound";
-import { EmailSendError, markDailyLimit, type EmailSender } from "./sender";
+import { EmailSendError, isRefusal, markDailyLimit, type EmailSender } from "./sender";
 
 /**
  * D1 access for the Email Surface (tables `email_settings`, `email_threads`, `email_messages`,
@@ -197,6 +198,7 @@ function parseList(value: unknown): string[] {
 
 export type SendBotEmailResult =
   | { status: "sent"; to: string; subject: string; emailThreadId: string }
+  | { status: "uncertain"; message: string }
   | { status: "not-sent"; reason: "not-configured" | "daily-limit" | "refused" | "unknown-thread"; message: string };
 
 /**
@@ -212,6 +214,8 @@ export async function sendBotEmail(
     domain: string;
     sender: () => Promise<EmailSender>;
     sent?: (started: number) => void;
+    signal?: AbortSignal;
+    wait?: (ms: number) => Promise<void>;
     now?: () => Date;
   },
   ids: { userId: string; botId: string; threadId: string },
@@ -244,20 +248,28 @@ export async function sendBotEmail(
   }
   const to = input.to.trim().toLowerCase();
   let messageId: string;
+  let requested = false;
   try {
     const sender = await deps.sender();
+    requested = true;
     const start = now().getTime();
-    const sent = await sender.send({
-      from: { email: botEmailAddress(bot.slug, handle, deps.domain), name: bot.name },
-      to,
-      subject: input.subject,
-      text: input.body,
-      headers,
-    });
+    const sent = await deliverMessage(
+      () =>
+        sender.send({
+          from: { email: botEmailAddress(bot.slug, handle, deps.domain), name: bot.name },
+          to,
+          subject: input.subject,
+          text: input.body,
+          headers,
+        }),
+      deps.signal,
+      deps.wait,
+    );
     deps.sent?.(start);
     messageId = normalizeMessageId(sent.messageId) ?? `local-${crypto.randomUUID()}@${deps.domain}`;
   } catch (error) {
-    const code = error instanceof EmailSendError ? error.code : "E_UNKNOWN";
+    const temporary = error instanceof TemporaryRefusal;
+    const code = error instanceof EmailSendError ? error.code : temporary ? "E_RATE_LIMIT_EXCEEDED" : "E_UNKNOWN";
     logEvent("warn", "email.send_failed", { botId: ids.botId, code });
     if (code === EMAIL_DAILY_LIMIT_CODE) {
       await markDailyLimit(deps.kv, now());
@@ -266,6 +278,9 @@ export async function sendBotEmail(
         reason: "daily-limit",
         message: "Daily email limit reached. The email was not sent. Try again tomorrow.",
       };
+    }
+    if (requested && !temporary && !isRefusal(code)) {
+      return { status: "uncertain", message: "Check the email service before you send this email again." };
     }
     return { status: "not-sent", reason: "refused", message: "The email service refused the email. It was not sent." };
   }

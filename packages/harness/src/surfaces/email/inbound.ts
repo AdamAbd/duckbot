@@ -1,3 +1,4 @@
+import { receiveMessage, eventRunId } from "../messaging";
 import {
   authorizeSender,
   bareAddress,
@@ -11,6 +12,7 @@ import {
   stripQuotedReply,
   threadParentIds,
   type SenderVerdict,
+  type SendEmailInput,
 } from "@duckbot/domain";
 import PostalMime, { type Email } from "postal-mime";
 import type { StartSurfaceRunInput, StartSurfaceRunResult } from "../../team/surface";
@@ -173,10 +175,20 @@ export function emailSystemPrompt(input: { sender: string; subject: string; emai
   ].join("\n");
 }
 
-export async function processInboundEmail(
-  input: { to: string; raw: string | ArrayBuffer | Uint8Array | ReadableStream },
-  port: InboundEmailPort,
-): Promise<InboundResult> {
+export type EmailInput = { to: string; raw: string | ArrayBuffer | Uint8Array | ReadableStream };
+export type MailDelivery = EmailInput & { port: InboundEmailPort };
+export type MailIdentity = { userId: string; botId: string; sender: string; email: Email };
+export type MailFailure = Extract<InboundResult, { status: "rejected" | "duplicate" }>;
+
+export async function processInboundEmail(input: EmailInput, port: InboundEmailPort): Promise<InboundResult> {
+  const result = await receiveMessage<MailDelivery, MailIdentity, MailFailure>(emailAdapter, { ...input, port }, port);
+  if (result.status === "rejected" || result.status === "duplicate") return result;
+  const { targetId, repeated, ...run } = result;
+  return repeated ? { status: "duplicate", emailThreadId: targetId } : { ...run, emailThreadId: targetId };
+}
+
+async function identifyEmail(input: MailDelivery): Promise<MailIdentity | MailFailure> {
+  const { port } = input;
   const route = parseBotAddress(input.to, port.domain);
   if (!route) return { status: "rejected", reason: "unknown-address" };
   const owner = await port.findOwner(route.handle);
@@ -201,30 +213,36 @@ export async function processInboundEmail(
   });
   if (!verdict.ok) return { status: "rejected", reason: verdict.reason };
 
+  return { userId: owner.userId, botId: bot.id, sender: verdict.sender, email };
+}
+
+async function receiveEmail(input: MailDelivery, identity: MailIdentity) {
+  const { port } = input;
+  const { userId, botId, email } = identity;
   const messageId =
     normalizeMessageId(email.messageId) ?? `local-${await contentId(email, input.to, port.now())}@${port.domain}`;
   const parents = threadParentIds(email.inReplyTo, email.references);
-  const known = await port.findMessage(owner.userId, bot.id, messageId);
-  if (known && !known.runId) return { status: "duplicate", emailThreadId: known.thread.id };
+  const known = await port.findMessage(userId, botId, messageId);
+  if (known && !known.runId) return { status: "duplicate" as const, emailThreadId: known.thread.id };
 
   // Two deliveries at the same time, or one after a failure, get the same ids.
-  const key = await sha256(JSON.stringify([bot.id, messageId]));
-  const runId = known?.runId ?? `run_${key}`;
+  const runId = known?.runId ?? (await eventRunId(botId, messageId));
+  const key = runId.slice(4);
   const subject = emailLine(email.subject);
-  const existing = known?.thread ?? (parents.length > 0 ? await port.findThread(owner.userId, bot.id, parents) : null);
+  const existing = known?.thread ?? (parents.length > 0 ? await port.findThread(userId, botId, parents) : null);
   const thread =
     existing ??
     (await port.createThread({
-      userId: owner.userId,
-      botId: bot.id,
+      userId,
+      botId,
       subject,
-      counterpart: verdict.sender,
+      counterpart: identity.sender,
       id: `eml_${key}`,
       threadId: `email_${key}`,
     }));
   if (!known) {
     await port.recordMessage({
-      userId: owner.userId,
+      userId,
       emailThreadId: thread.id,
       messageId,
       direction: "in",
@@ -234,10 +252,11 @@ export async function processInboundEmail(
     });
   }
 
-  const sender = bareAddress(verdict.sender) ?? verdict.sender;
+  const sender = bareAddress(identity.sender) ?? identity.sender;
   const text = fullText(email);
-  const result = await port.startRun(owner.userId, bot.id, {
-    kind: "email",
+  return {
+    eventId: messageId,
+    newThread: existing === null,
     runId,
     targetId: thread.id,
     threadId: thread.threadId,
@@ -252,15 +271,12 @@ export async function processInboundEmail(
       text: text.slice(0, EMAIL_BODY_MAX),
       cut: text.length > EMAIL_BODY_MAX,
     },
-  });
-  if (result.repeated) return { status: "duplicate", emailThreadId: thread.id };
-  return {
-    status: result.status,
-    emailThreadId: thread.id,
-    threadId: thread.threadId,
-    runId: result.runId,
-    botId: bot.id,
-    userId: owner.userId,
-    newThread: existing === null,
   };
 }
+
+export const emailAdapter = {
+  name: "email",
+  identity: identifyEmail,
+  receive: receiveEmail,
+  approval: (input: SendEmailInput) => `Send email to ${input.to}`.slice(0, 200),
+};

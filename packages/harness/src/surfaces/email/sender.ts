@@ -1,3 +1,4 @@
+import { TemporaryRefusal } from "../messaging";
 import { EMAIL_DAILY_LIMIT_CODE, secondsUntilUtcMidnight } from "@duckbot/domain";
 
 /**
@@ -30,6 +31,17 @@ export class EmailSendError extends Error {
   }
 }
 
+/**
+ * The provider refused the email before it accepted it, so it was certainly not sent. `E_DELIVERY_FAILED`,
+ * `E_INTERNAL_SERVER_ERROR` and unknown codes do not prove that.
+ */
+export function isRefusal(code: string): boolean {
+  return (
+    /^RESEND_4\d\d$/.test(code) ||
+    /^E_(VALIDATION|FIELD|TOO_MANY|SENDER|EMAIL_SENDING_NOT_READY|RECIPIENT|ACCOUNT|CONTENT|HEADERS?)(_|$)/.test(code)
+  );
+}
+
 /** Minimal shape of the Workers `send_email` binding (builder form). */
 export interface SendEmailBinding {
   send(message: {
@@ -55,6 +67,7 @@ export function cloudflareSender(binding: SendEmailBinding): EmailSender {
       } catch (error) {
         const code =
           error instanceof Error && "code" in error ? String((error as { code: unknown }).code) : "E_UNKNOWN";
+        if (code === "E_RATE_LIMIT_EXCEEDED") throw new TemporaryRefusal();
         throw new EmailSendError(code, "The email service refused the email");
       }
     },
@@ -85,6 +98,10 @@ export function resendSender(opts: { apiKey: string; baseUrl?: string; fetch?: t
       const body = (await res.json().catch(() => ({}))) as { name?: string };
       if (res.status === 429 && /daily/i.test(body.name ?? "")) {
         throw new EmailSendError(EMAIL_DAILY_LIMIT_CODE, "Daily email limit reached");
+      }
+      if (res.status === 429 && body.name === "rate_limit_exceeded") {
+        const seconds = Number(res.headers.get("retry-after"));
+        throw new TemporaryRefusal(Number.isFinite(seconds) ? seconds * 1000 : 0);
       }
       throw new EmailSendError(`RESEND_${res.status}`, "The email service refused the email");
     },
