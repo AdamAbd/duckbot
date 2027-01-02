@@ -157,6 +157,13 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - A work turn warns at minute 1, prompts wrap-up at minute 3, and removes tool access at minute 5.
 - Never start a new work turn inside an active turn.
 - Cap tool output size and redact Secrets and PII before storage.
+- **Long chats:** Each Model request has at most about 120,000 tokens of messages (`turn/compact-history.ts`).
+  - The harness first removes old tool results from the request. It keeps the newest 25 results and all chat text.
+  - If the request is still too long, the harness also removes the oldest messages. A short note replaces them.
+  - The instructions of a copied Bot always stay. The saved chat does not change, and the User sees all messages.
+  - If the Model refuses the length, the harness sends one shorter request of about 20,000 tokens.
+  - A Coding Agent has its own limit, so these rules do not apply to it.
+- **Failed Model calls:** `model.call_failed` logs a known provider code, the HTTP status, and the provider request ID. It never logs the error message.
 - Mark a BYOK Key rejected only after repeated `401` or `403` responses.
 - Run long work asynchronously on Computer or Desktop to avoid the 15-minute Durable Object alarm limit.
 
