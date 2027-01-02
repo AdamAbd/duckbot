@@ -14,6 +14,9 @@ it("keeps verification on the server, stops after verification and refuses a sec
       write: async (state) => {
         saved = state;
       },
+      clear: async () => {
+        saved = undefined;
+      },
       seal: async () => ({}) as SealedSecret,
       open: async () => "re_private",
       schedule: async (seconds) => {
@@ -43,12 +46,20 @@ it("keeps verification on the server, stops after verification and refuses a sec
   const input = { action: "connect", key: "re_private", domain: "mail.example.com" } as const;
   await alice.change(input);
   expect(await bob.view()).toBeUndefined();
+  expect((await alice.view())?.inUse).toBe(false);
+  // `Stop` before the first verification removes the setup and its key.
+  await alice.change({ action: "disconnect" });
+  expect(await alice.view()).toBeUndefined();
+  await alice.tick("abc", 0);
+  expect(await alice.view()).toBeUndefined();
+  checks.length = 0;
+  await alice.change(input);
   expect(JSON.stringify(await alice.view())).not.toContain("re_private");
   await alice.tick("abc", 0);
   expect(checks).toEqual([30, 60]);
   verified = true;
   await alice.tick("abc", 1);
-  expect((await alice.view())?.status).toBe("verified");
+  expect(await alice.view()).toMatchObject({ status: "verified", inUse: true });
   const before = calls;
   await alice.tick("abc", 2);
   expect(calls).toBe(before);
@@ -65,7 +76,7 @@ it("keeps verification on the server, stops after verification and refuses a sec
   await bob.change({ action: "disconnect" });
   expect((await alice.view())?.status).toBe("verified");
   await alice.change({ action: "disconnect" });
-  expect((await alice.view())?.status).toBe("disconnected");
+  expect(await alice.view()).toMatchObject({ status: "disconnected", inUse: true });
   const removed = calls;
   await alice.tick("abc", 0);
   expect(calls).toBe(removed);
@@ -78,6 +89,9 @@ it("ends automatic checks after twelve attempts even when DNS never changes", as
     read: async () => structuredClone(stored),
     write: async (value) => {
       stored = value;
+    },
+    clear: async () => {
+      stored = undefined;
     },
     seal: async () => ({}) as SealedSecret,
     open: async () => "re_private",
@@ -108,6 +122,7 @@ it("never saves a sending-only key or leaks a reflected key", async () => {
     write: async () => {
       writes++;
     },
+    clear: async () => {},
     seal: async () => {
       seals++;
       return {} as SealedSecret;

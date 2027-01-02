@@ -1,10 +1,10 @@
 import { useApiClient, usePlatform } from "@duckbot/data";
 import { EmailDomain, type EmailConnection, type ConnectEmail } from "@duckbot/domain";
 import { AppLogo, Box, Button, copyText, Icon, ListSection, Text, toast, useIsMobile } from "@duckbot/ui";
-import { Check, CircleCheck, CircleAlert, Clock, Copy } from "lucide-react";
+import { Check, CircleCheck, Clock, Copy, ExternalLink, Info } from "lucide-react";
 import type { SettingsPageProps } from "../settings-tab";
 import { useState } from "react";
-import { errorMessage, MaskedField, TextField, useMaskedValue } from "../parts";
+import { ConfirmDialog, errorMessage, MaskedField, TextField, useMaskedValue } from "../parts";
 import { FormDialog } from "../unsaved";
 
 export function CopyEmail({ name, value }: { name: string; value: string }) {
@@ -58,7 +58,7 @@ function Services({ connect }: { connect: () => void }) {
               <Box className="flex flex-col gap-1.5">
                 {lines.map((line, i) => (
                   <Box key={line} className="flex flex-row items-center gap-2">
-                    <Icon as={i < (first ? 2 : 1) ? Check : CircleAlert} className="size-4 text-muted-foreground" />
+                    <Icon as={i < (first ? 2 : 1) ? Check : Info} className="size-4 text-muted-foreground" />
                     <Text className="flex-1 text-sm text-muted-foreground">{line}</Text>
                   </Box>
                 ))}
@@ -98,6 +98,8 @@ export function EmailService({
   const [step, setStep] = useState<"domain" | "key">("domain");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [leaving, setLeaving] = useState(false);
+  const mobile = useIsMobile();
   const change = async (input: ConnectEmail) => {
     if (busy) return;
     setBusy(true);
@@ -170,9 +172,11 @@ export function EmailService({
                 <Button
                   variant="link"
                   size="sm"
+                  className="self-start px-0"
                   onClick={() => void platform.openExternal("https://resend.com/api-keys")}
                 >
                   Make a key at Resend
+                  <Icon as={ExternalLink} className="size-3.5" />
                 </Button>
               </>
             ) : (
@@ -192,65 +196,89 @@ export function EmailService({
       </>
     );
   const { status, records } = connection;
-  const verified = status === "verified";
   const found = records.filter((r) => r.status === "verified").length;
+  if (status === "verified")
+    return (
+      <>
+        <ListSection
+          items={[
+            {
+              id: "resend",
+              title: "Resend",
+              media: <AppLogo app="resend" size={20} />,
+              description: connection.domain + " · Sends email",
+              actions: (
+                <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
+                  Disconnect
+                </Button>
+              ),
+            },
+          ]}
+        />
+        <ConfirmDialog
+          open={leaving}
+          onOpenChange={setLeaving}
+          title="Disconnect Resend?"
+          description="Bots can't send email until you connect a service again."
+          confirmLabel="Disconnect"
+          pendingLabel="Disconnecting…"
+          pending={busy}
+          onConfirm={() => void change({ action: "disconnect" })}
+        />
+      </>
+    );
+  const check = (
+    <Button
+      variant="outline"
+      size={mobile ? "default" : "sm"}
+      disabled={busy}
+      onClick={() => void change({ action: "check" })}
+    >
+      Check again
+    </Button>
+  );
   return (
     <>
-      <ListSection
-        items={[
-          {
-            id: "resend",
-            title: verified ? "Resend" : connection.domain,
-            media: <AppLogo app="resend" size={20} />,
-            description: verified
-              ? connection.domain + " · Sends email"
-              : status === "failed"
-                ? "Verification failed. Check the records and try again."
-                : found + " of " + records.length + " records found",
-            actions: (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => void change({ action: verified ? "disconnect" : "check" })}
-              >
-                {verified ? "Disconnect" : "Check again"}
-              </Button>
-            ),
-          },
-        ]}
-      />
-      {verified ? null : (
-        <>
+      <Box className="flex flex-row items-center gap-3">
+        <AppLogo app="resend" size={24} />
+        <Box className="min-w-0 flex-1">
+          <Text className="text-sm font-medium">{connection.domain}</Text>
           <Text className="text-sm text-muted-foreground">
-            Add these records where you bought your domain. It can take a few hours. You can close this page.
+            {status === "failed"
+              ? "Verification failed. Check the records and try again."
+              : found + " of " + records.length + " records found"}
           </Text>
-          <ListSection
-            legend="Send"
-            items={records.map((r, i) => ({
-              id: r.type + r.name + i,
-              media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
-              title: r.name,
-              description: (
-                <Text className="break-all text-sm text-muted-foreground">
-                  {r.type +
-                    " · " +
-                    (r.status === "verified" ? "Found" : "Waiting") +
-                    " · TTL " +
-                    r.ttl +
-                    (r.priority == null ? "" : " · Priority " + r.priority) +
-                    "\n" +
-                    r.value}
-                </Text>
-              ),
-              actions: <CopyEmail name={r.type + " " + r.name} value={r.value} />,
-            }))}
-          />
-          <Button variant="outline" disabled={busy} onClick={() => void change({ action: "disconnect" })}>
-            Stop
-          </Button>
-        </>
-      )}
+        </Box>
+        {mobile ? null : check}
+      </Box>
+      <Text className="text-sm text-muted-foreground">
+        Add these records where you bought your domain. It can take a few hours. You can close this page.
+      </Text>
+      <ListSection
+        legend="Send"
+        items={records.map((r, i) => ({
+          id: r.type + r.name + i,
+          media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
+          title: r.name,
+          description: (
+            <Text as="span" className="break-all whitespace-pre-line text-sm text-muted-foreground">
+              {r.type +
+                " · " +
+                (r.status === "verified" ? "Found" : "Waiting") +
+                " · TTL " +
+                r.ttl +
+                (r.priority == null ? "" : " · Priority " + r.priority) +
+                "\n" +
+                r.value}
+            </Text>
+          ),
+          actions: <CopyEmail name={r.type + " " + r.name} value={r.value} />,
+        }))}
+      />
+      {mobile ? check : null}
+      <Button variant="outline" disabled={busy} onClick={() => void change({ action: "disconnect" })}>
+        Stop
+      </Button>
     </>
   );
 }

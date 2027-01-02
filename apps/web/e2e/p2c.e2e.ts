@@ -408,6 +408,7 @@ describe("Email with Resend", () => {
     a.clickButton("Continue");
     a.waitText("resend._domainkey.mail");
     capture("records");
+    expect(call<EmailSettingsJson>("/api/email").body.addresses[0]?.address).toBe(address);
     a.open(`${servers.webUrl}/chat/${COS}`);
     const view = () => call<EmailSettingsJson>("/api/email").body;
     await until(() => view().addresses.some((x) => x.address === COS + "@" + domain), 65000, "background verification");
@@ -422,6 +423,11 @@ describe("Email with Resend", () => {
     a.clickButton("Add");
     a.waitText("friend@example.org");
     a.clickButton("Disconnect");
+    a.waitText("Disconnect Resend?");
+    capture("confirm");
+    a.js(
+      `([...document.querySelectorAll('[role=alertdialog] button')].find((x) => x.textContent === "Disconnect").click(), true)`,
+    );
     a.waitText("Resend is disconnected");
     capture("disconnected");
     expect(view().addresses).toEqual([]);

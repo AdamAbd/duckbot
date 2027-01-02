@@ -2844,7 +2844,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const bot = await store.bot(this.ids.userId, { id: this.ids.botId });
     if (!bot) return null;
     const current = await (await this.hub()).emailConnection();
-    if (current) return current.status === "verified" ? botEmailAddress(bot.slug, null, current.domain) : null;
+    if (current?.inUse) return current.status === "verified" ? botEmailAddress(bot.slug, null, current.domain) : null;
     const domain = emailConfig(this.env).domain;
     const handle = await store.handleOf(this.ids.userId);
     return handle && domain ? botEmailAddress(bot.slug, handle, domain) : null;
@@ -2968,7 +2968,8 @@ export class BotAgent extends Agent<HarnessEnv> {
             });
           },
           send: async (input, ctx) => {
-            const current = await hub.emailConnection();
+            const saved = await hub.emailConnection();
+            const current = saved?.inUse ? saved : undefined;
             const approved = ctx.approvedInput as { from?: string } | undefined;
             if (!approved?.from || (current && current.status !== "verified"))
               return {

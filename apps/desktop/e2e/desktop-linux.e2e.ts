@@ -253,6 +253,10 @@ describe("Linux Desktop SPA E2E", () => {
     expect((await api.getEmailSettings()).addresses[0]?.address).toBe("chief-of-staff@mail.example.com");
     browser.clickButton("Copy chief-of-staff@mail.example.com");
     browser.clickButton("Disconnect");
+    browser.waitText("Disconnect Resend?");
+    browser.js(
+      `([...document.querySelectorAll('[role=alertdialog] button')].find((x) => x.textContent === "Disconnect").click(), true)`,
+    );
     browser.waitText("Resend is disconnected");
     capture("disconnected");
     browser.clickButton("Connect Resend");

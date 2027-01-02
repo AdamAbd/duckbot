@@ -21,7 +21,8 @@ Each address uses the unique Bot slug. A rename keeps the slug.
 A Bot Copy uses its own slug and the domain of its User.
 A deleted Bot has no address. The Approval shows the sender.
 Disconnect removes the local key and stops sending. It keeps the domain in Resend.
-A User who never connected Resend keeps the operator address until M47-8.
+A User keeps the operator address until the first verification of the own domain, and until M47-8 without a connection.
+`Stop` before the first verification removes the setup and keeps the operator address.
 Incoming email on a Resend domain starts in M47-3.
 
 ## Behavior before M47-2

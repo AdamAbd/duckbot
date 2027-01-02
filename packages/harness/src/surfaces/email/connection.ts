@@ -12,6 +12,7 @@ export type StoredEmail = {
 interface EmailPort {
   read(): Promise<StoredEmail | undefined>;
   write(state: StoredEmail): Promise<void>;
+  clear(): Promise<void>;
   seal(key: string, id: string): Promise<SealedSecret>;
   open(value: SealedSecret, id: string): Promise<string>;
   claim(domain: string | null): Promise<boolean>;
@@ -30,7 +31,13 @@ export class ResendConnection {
   async change(input: ConnectEmail) {
     const current = await this.port.read();
     if (input.action === "disconnect") {
-      await this.port.write({ view: { domain: "", status: "disconnected", records: [] }, id: "", attempt: 0 });
+      // A setup that never finished leaves nothing behind: the operator address stays in use.
+      if (!current?.view.inUse) return this.port.clear();
+      await this.port.write({
+        view: { domain: "", status: "disconnected", records: [], inUse: true },
+        id: "",
+        attempt: 0,
+      });
       await this.port.claim(null);
       return;
     }
@@ -42,13 +49,15 @@ export class ResendConnection {
     const { domain, key } = input;
     const { id, records, status } = await connectDomain(key, domain, this.port.transport);
     const sealed = await this.port.seal(key, id);
-    await this.save({ id, sealed, view: { domain, records, status }, attempt: 0 });
+    await this.save({ id, sealed, view: { domain, records, status, inUse: !!current?.view.inUse }, attempt: 0 });
   }
 
   private async save(state: StoredEmail, schedule = true) {
     const { view, id, attempt } = state;
-    if (view.status === "verified" && !(await this.port.claim(view.domain)))
-      throw new Error("This domain is already connected.");
+    if (view.status === "verified") {
+      if (!(await this.port.claim(view.domain))) throw new Error("This domain is already connected.");
+      view.inUse = true;
+    }
     if (schedule && view.status === "waiting") {
       const delay = intervals[attempt];
       if (delay) await this.port.schedule(delay, id, attempt);
@@ -66,11 +75,11 @@ export class ResendConnection {
   private async refresh(current: StoredEmail, manual: boolean) {
     if (!current.sealed) return;
     const pending = current.view.status === "waiting";
-    const { domain } = current.view;
+    const { domain, inUse } = current.view;
     try {
       const key = await this.port.open(current.sealed, current.id);
       const result = await checkDomain(key, domain, current.id, this.port.transport);
-      current.view = { domain, status: result.status, records: result.records };
+      current.view = { domain, status: result.status, records: result.records, inUse };
     } catch (error) {
       if (error instanceof ResendFailure && [401, 403, 404].includes(error.status)) current.view.status = "failed";
       if (manual) throw error;

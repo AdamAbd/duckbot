@@ -1132,6 +1132,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return new ResendConnection({
       read: async () => this.ctx.storage.kv.get<StoredEmail>("email:resend"),
       write: async (state) => this.ctx.storage.kv.put("email:resend", state),
+      clear: async () => void this.ctx.storage.kv.delete("email:resend"),
       seal: (key, id) => this.seal(key, id, "resend"),
       open: (value, id) => this.unseal<string>(value, id, "resend"),
       claim: async (domain) => {

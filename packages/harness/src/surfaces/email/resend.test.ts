@@ -74,3 +74,29 @@ it("keeps the same idempotency key on an approved send retry", async () => {
   await sender.send(mail, "run-call");
   expect(ids).toEqual(["run-call", "run-call"]);
 });
+
+it("shows the Bot name and never lets it add an address or a header", async () => {
+  const { resendSender } = await import("./sender");
+  const senders: unknown[] = [];
+  const sender = resendSender({
+    apiKey: "re_private",
+    fetch: (async (_url, init) => {
+      senders.push((JSON.parse(init?.body as string) as { from: string }).from);
+      return Response.json({ id: "sent" });
+    }) as typeof fetch,
+  });
+  for (const name of ["Chief of Staff", 'A" <x@evil.example>, "B\\', "Bot\r\nBcc: x@evil.example", " "])
+    await sender.send({
+      from: { email: "bot@mail.example.com", name },
+      to: "a@example.org",
+      subject: "Hi",
+      text: "Hello",
+      headers: {},
+    });
+  expect(senders).toEqual([
+    '"Chief of Staff" <bot@mail.example.com>',
+    '"A\\" <x@evil.example>, \\"B\\\\" <bot@mail.example.com>',
+    '"Bot Bcc: x@evil.example" <bot@mail.example.com>',
+    "bot@mail.example.com",
+  ]);
+});

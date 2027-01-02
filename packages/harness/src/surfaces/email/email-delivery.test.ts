@@ -65,7 +65,7 @@ const migrations = readdirSync(D1_MIGRATIONS)
 type BotId = "bot_a" | "bot_b";
 
 class World {
-  connection?: { domain: string; status: string; records: never[] };
+  connection?: { domain: string; status: string; records: never[]; inUse: boolean };
   readonly sendResend = vi.fn(async (_mail: unknown, _id: string) => ({ messageId: "test" }));
   readonly d1 = new DatabaseSync(":memory:");
   readonly desk: PutDeskItemInput[] = [];
@@ -511,7 +511,7 @@ it.each([true, false])("uses the approved Bot address and never falls back when 
   const w = new World();
   const operator = vi.fn(async () => ({ messageId: "operator" }));
   w.connectEmail(operator);
-  w.connection = { domain: "mail.example.com", status: "verified", records: [] };
+  w.connection = { domain: "mail.example.com", status: "verified", records: [], inUse: true };
   w.d1.exec("UPDATE bots SET name='Same name' WHERE user_id='user_1'");
   const bot = w.bot("bot_a");
   await bot.updatePolicy({ preset: "ask-for-changes" });
@@ -522,7 +522,7 @@ it.each([true, false])("uses the approved Bot address and never falls back when 
   expect(card?.input).toMatchObject({ ...input, from: "bot-a@mail.example.com" });
   expect(w.sendResend).not.toHaveBeenCalled();
   if (!connected) {
-    w.connection = { domain: "", status: "disconnected", records: [] };
+    w.connection = { domain: "", status: "disconnected", records: [], inUse: true };
     await expect(bot.resolveApproval(card!.id, true)).rejects.toThrow("Check Email in Settings");
     expect(operator).not.toHaveBeenCalled();
     expect(w.sendResend).not.toHaveBeenCalled();
@@ -538,4 +538,21 @@ it.each([true, false])("uses the approved Bot address and never falls back when 
   );
 
   expect(operator).not.toHaveBeenCalled();
+});
+
+it("keeps the operator address while the new domain waits for its records", async () => {
+  const w = new World();
+  const operator = vi.fn(async () => ({ messageId: "operator" }));
+  w.connectEmail(operator);
+  w.connection = { domain: "mail.example.com", status: "waiting", records: [], inUse: false };
+  const bot = w.bot("bot_a");
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  const input = { to: "friend@example.org", subject: "Report", body: "Draft" };
+  await w.deliver("bot_a", { body: `/tool send_email ${JSON.stringify(input)}` });
+  await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["waiting"]));
+  const [card] = await bot.listApprovals("pending");
+  expect(card?.input).toMatchObject({ from: "bot-a.alex@duckbot.test" });
+  await bot.resolveApproval(card!.id, true);
+  await vi.waitFor(() => expect(operator).toHaveBeenCalledOnce());
+  expect(w.sendResend).not.toHaveBeenCalled();
 });

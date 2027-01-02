@@ -75,6 +75,15 @@ export function cloudflareSender(binding: SendEmailBinding): EmailSender {
   };
 }
 
+/** `"Name" <address>`. A Bot name cannot add a second address or a header. */
+function sender({ name, email }: OutboundEmail["from"]) {
+  const safe = name
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/["\\]/g, "\\$&")
+    .trim();
+  return safe ? `"${safe}" <${email}>` : email;
+}
+
 /** BYOK Resend (`POST /emails`). 429 with a daily quota maps to the same daily-limit code. */
 export function resendSender(opts: { apiKey: string; fetch?: typeof fetch }): EmailSender {
   return {
@@ -85,7 +94,7 @@ export function resendSender(opts: { apiKey: string; fetch?: typeof fetch }): Em
           "/emails",
           opts.fetch ?? fetch,
           {
-            from: mail.from.email,
+            from: sender(mail.from),
             to: [mail.to],
             subject: mail.subject,
             text: mail.text,

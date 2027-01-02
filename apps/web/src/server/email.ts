@@ -87,7 +87,8 @@ export async function getEmailSettings(userId: string, accountEmail: string): Pr
   const config = emailConfig(env);
   const row = await settingsRow(userId, accountEmail);
   const connection = await (await hubStub(userId)).emailConnection();
-  const domain = connection ? (connection.status === "verified" ? connection.domain : "") : config.domain;
+  const own = connection?.inUse ? connection : undefined;
+  const domain = own ? (own.status === "verified" ? own.domain : "") : config.domain;
   const bots = await listBots(userId);
   const account = accountEmail.toLowerCase();
   return {
@@ -100,13 +101,13 @@ export async function getEmailSettings(userId: string, accountEmail: string): Pr
           botId: b.id,
           botSlug: b.slug,
           botName: b.name,
-          address: botEmailAddress(b.slug, connection ? null : row.handle, domain),
+          address: botEmailAddress(b.slug, own ? null : row.handle, domain),
         }))
       : [],
     allowedSenders: [account, ...row.allowedSenders.filter((a) => a !== account)],
     accountEmail: account,
-    dailyLimitReached: !connection && (await dailyLimitReached(env.KV)),
-    provider: connection || config.provider === "resend" ? "resend" : "cloudflare",
+    dailyLimitReached: !own && (await dailyLimitReached(env.KV)),
+    provider: own || config.provider === "resend" ? "resend" : "cloudflare",
   };
 }
 

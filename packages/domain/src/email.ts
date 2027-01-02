@@ -70,6 +70,8 @@ export const EmailConnection = z.object({
   domain: z.string(),
   status: z.enum(["waiting", "verified", "failed", "disconnected"]),
   records: z.array(EmailRecord),
+  /** The domain was verified once. Until then, the Bots keep the operator address. */
+  inUse: z.boolean(),
 });
 export type EmailConnection = z.infer<typeof EmailConnection>;
 
