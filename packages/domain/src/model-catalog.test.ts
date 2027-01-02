@@ -14,6 +14,8 @@ import {
   ModelCapabilities,
   ModelCatalogFile,
   modelCapabilities,
+  modelMaxInput,
+  modelReleaseDate,
   modelStop,
   modelType,
   type ModelType,
@@ -21,6 +23,7 @@ import {
   sameEffortAs,
   supportedEfforts,
   supportsFast,
+  withRemoteModels,
   type ModelCatalog,
 } from "./model-catalog";
 
@@ -404,5 +407,213 @@ describe("Model type", () => {
     expect(types).toEqual(["chat", "image", "other"]);
     // A Model that is not for chat starts off.
     expect(catalogModelIds("openai", models, "suggested")).toEqual([]);
+  });
+});
+
+describe("Token limits and release dates", () => {
+  const NO_SNAPSHOT_DATA = new Set([
+    "anthropic/claude-mythos-5",
+    "anthropic/claude-mythos-5-1",
+    "anthropic/claude-mythos-5-2",
+    "anthropic/claude-mythos-preview",
+    "openai/gpt-5.6-cyber",
+    "openai/gpt-5.5-mini",
+  ]);
+  const ROLLING_ALIASES = new Set([
+    "google/gemini-pro-latest",
+    "google/gemini-flash-latest",
+    "google/gemini-flash-lite-latest",
+  ]);
+
+  it("has token limits and a YYYY-MM-DD release date for each OpenAI, Anthropic, and Google chat Model in the snapshot", () => {
+    for (const [id, caps] of Object.entries(MODEL_CATALOG)) {
+      if (caps.type !== "chat") continue;
+      if (NO_SNAPSHOT_DATA.has(id)) {
+        expect(caps.contextWindow, id).toBeUndefined();
+        expect(caps.released, id).toBeUndefined();
+        continue;
+      }
+      expect(caps.contextWindow, id).toBeGreaterThan(0);
+      expect(Number.isInteger(caps.contextWindow), id).toBe(true);
+      expect(caps.maxOutput, id).toBeGreaterThan(0);
+      expect(Number.isInteger(caps.maxOutput), id).toBe(true);
+      if (ROLLING_ALIASES.has(id)) {
+        // Rolling `-latest` aliases have no fixed release date.
+        expect(caps.released, id).toBeUndefined();
+      } else {
+        expect(caps.released, id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      }
+    }
+  });
+
+  it("computes maximum input from maxInput, or contextWindow minus maxOutput, and never returns zero or negative", () => {
+    const catalog: ModelCatalog = {
+      "openai/explicit": { effort: null, contextWindow: 1_050_000, maxInput: 922_000, maxOutput: 128_000 },
+      "anthropic/derived": { effort: null, contextWindow: 1_000_000, maxOutput: 128_000 },
+      "openai/ctx-only": { effort: null, contextWindow: 32_000 },
+      "openai/equal": { effort: null, contextWindow: 128_000, maxOutput: 128_000 },
+      "openai/inverted": { effort: null, contextWindow: 32_000, maxOutput: 64_000 },
+      "openai/empty": { effort: null },
+    };
+    expect(modelMaxInput(ref("openai", "explicit"), catalog)).toBe(922_000);
+    expect(modelMaxInput(ref("anthropic", "derived"), catalog)).toBe(872_000);
+    expect(modelMaxInput(ref("openai", "ctx-only"), catalog)).toBe(32_000);
+    expect(modelMaxInput(ref("openai", "equal"), catalog)).toBeNull();
+    expect(modelMaxInput(ref("openai", "inverted"), catalog)).toBeNull();
+    expect(modelMaxInput(ref("openai", "empty"), catalog)).toBeNull();
+  });
+
+  it("resolves maximum input for direct, OpenRouter, AI Gateway, custom, stopped, and unknown Models", () => {
+    // Direct providers, including dated snapshots and canonical names
+    expect(modelMaxInput(ref("openai", "gpt-5.4"))).toBe(922_000);
+    expect(modelMaxInput(ref("openai", "GPT-6 Luna"))).toBe(922_000);
+    expect(modelMaxInput(ref("openai", "gpt-5-mini-2025-08-07"))).toBe(272_000);
+    expect(modelMaxInput(ref("anthropic", "claude-opus-5-6"))).toBe(872_000);
+    expect(modelMaxInput(ref("anthropic", "claude-haiku-4-5-20251001"))).toBe(136_000);
+    expect(modelMaxInput(ref("google", "gemini-4-neon"))).toBe(983_040);
+    expect(modelMaxInput(ref("google", "models/gemini-2.5-flash"))).toBe(983_040);
+
+    // Stopped Models keep their token limits
+    expect(modelMaxInput(ref("openai", "gpt-5"))).toBe(272_000);
+    expect(modelMaxInput(ref("anthropic", "claude-sonnet-4-5"))).toBe(936_000);
+    expect(modelMaxInput(ref("google", "gemini-2.5-pro"))).toBe(983_040);
+
+    // OpenRouter and Vercel AI Gateway IDs
+    expect(modelMaxInput(ref("openrouter", "openai/gpt-5.4"))).toBe(922_000);
+    expect(modelMaxInput(ref("openrouter", "anthropic/claude-sonnet-4.5:free"))).toBe(936_000);
+    expect(modelMaxInput(ref("vercel-ai-gateway", "anthropic/claude-opus-5.6"))).toBe(872_000);
+    // Live-list fallback for Models not in the snapshot
+    expect(
+      modelMaxInput(ref("openrouter", "moonshotai/kimi-k3.2-flash"), MODEL_CATALOG, {
+        contextWindow: 1_048_576,
+        maxOutput: 943_718,
+      }),
+    ).toBe(104_858);
+    expect(
+      modelMaxInput(ref("workers-ai", "@cf/cloudflare/clef"), MODEL_CATALOG, {
+        contextWindow: 65_536,
+      }),
+    ).toBe(65_536);
+
+    // Custom providers and unknown Models return null
+    expect(modelMaxInput(ref("openai-compatible", "custom_abcdefghijklmnop/gpt-5.4"))).toBeNull();
+    expect(modelMaxInput(ref("openai-compatible", "gpt-5.4"))).toBeNull();
+    expect(modelMaxInput(ref("openai", "unknown-model-999"))).toBeNull();
+    expect(modelMaxInput(ref("openrouter", "unknown/model"))).toBeNull();
+  });
+
+  it("resolves release dates and leaves rolling aliases without a date", () => {
+    expect(modelReleaseDate(ref("openai", "gpt-5.4"))).toBe("2026-03-05");
+    expect(modelReleaseDate(ref("anthropic", "claude-opus-5-6"))).toBe("2026-12-21");
+    expect(modelReleaseDate(ref("google", "gemini-flash-latest"))).toBeNull();
+    expect(modelReleaseDate(ref("openrouter", "unknown/model"), MODEL_CATALOG, { released: "2026-08-01" })).toBe(
+      "2026-08-01",
+    );
+    expect(modelReleaseDate(ref("openai", "unknown-model-999"))).toBeNull();
+  });
+
+  it("drops only invalid new fields in the remote file, not the Model or the full file", () => {
+    const file = {
+      version: 1,
+      models: {
+        "openai/bad-fields": {
+          effort: { high: "high" },
+          contextWindow: "128000",
+          maxInput: 0,
+          maxOutput: -100,
+          released: "2026-02-30",
+        },
+        "openai/bad-numbers": {
+          effort: { low: "low" },
+          contextWindow: 128.5,
+          maxInput: Number.POSITIVE_INFINITY,
+          maxOutput: Number.NaN,
+          released: "2099-01-01",
+        },
+        "openai/valid-new": {
+          effort: { high: "high" },
+          contextWindow: 200_000,
+          maxInput: 150_000,
+          maxOutput: 50_000,
+          released: "2026-11-01",
+        },
+      },
+    };
+    const { models } = ModelCatalogFile.parse(file);
+    expect(supportedEfforts(ref("openai", "bad-fields"), models)).toEqual(["high"]);
+    expect(models["openai/bad-fields"]?.contextWindow).toBeUndefined();
+    expect(models["openai/bad-fields"]?.maxInput).toBeUndefined();
+    expect(models["openai/bad-fields"]?.maxOutput).toBeUndefined();
+    expect(models["openai/bad-fields"]?.released).toBeUndefined();
+
+    expect(supportedEfforts(ref("openai", "bad-numbers"), models)).toEqual(["low"]);
+    expect(models["openai/bad-numbers"]?.contextWindow).toBeUndefined();
+    expect(models["openai/bad-numbers"]?.maxInput).toBeUndefined();
+    expect(models["openai/bad-numbers"]?.maxOutput).toBeUndefined();
+    expect(models["openai/bad-numbers"]?.released).toBeUndefined();
+
+    expect(modelMaxInput(ref("openai", "valid-new"), models)).toBe(150_000);
+    expect(modelReleaseDate(ref("openai", "valid-new"), models)).toBe("2026-11-01");
+  });
+
+  it("is accepted by the schema from origin/main before these fields", () => {
+    const originMainCapabilities = ModelCapabilities.omit({
+      contextWindow: true,
+      maxInput: true,
+      maxOutput: true,
+      released: true,
+    });
+    const originMainFile = z.object({
+      version: z.literal(1),
+      models: z.record(
+        z
+          .string()
+          .max(200)
+          .regex(/^[a-z0-9-]+\/[\w@][\w@.:/-]*$/i),
+        originMainCapabilities,
+      ),
+    });
+    const fileWithNewFields = {
+      version: 1,
+      models: {
+        "openai/gpt-9": {
+          effort: { high: "high" },
+          contextWindow: 500_000,
+          maxInput: 400_000,
+          maxOutput: 100_000,
+          released: "2026-12-01",
+        },
+      },
+    };
+    expect(originMainFile.parse(fileWithNewFields).models["openai/gpt-9"]).toEqual({ effort: { high: "high" } });
+    originMainFile.parse({ version: 1, models: JSON.parse(JSON.stringify(MODEL_CATALOG)) });
+  });
+
+  it("merges remote overrides one field at a time over the snapshot", () => {
+    const merged = withRemoteModels(
+      ModelCatalogFile.parse({
+        version: 1,
+        models: {
+          "openai/gpt-5.4": {
+            effort: { low: "low", medium: "medium", high: "high", max: "high" },
+            maxInput: 900_000,
+          },
+          "anthropic/claude-opus-5-6": {
+            effort: { low: "low", medium: "medium", high: "high", max: "max" },
+            contextWindow: -1,
+            released: "2026-12-22",
+          },
+        },
+      }),
+    );
+    // Remote maxInput replaces snapshot maxInput, while snapshot contextWindow, maxOutput, released, fast stay.
+    expect(merged["openai/gpt-5.4"]?.maxInput).toBe(900_000);
+    expect(merged["openai/gpt-5.4"]?.contextWindow).toBe(1_050_000);
+    expect(merged["openai/gpt-5.4"]?.maxOutput).toBe(128_000);
+    expect(merged["openai/gpt-5.4"]?.released).toBe("2026-03-05");
+    expect(merged["openai/gpt-5.4"]?.fast).toBe(true);
+    // Invalid remote contextWindow is dropped, so snapshot contextWindow stays while valid remote released overrides.
+    expect(merged["anthropic/claude-opus-5-6"]?.contextWindow).toBe(1_000_000);
+    expect(merged["anthropic/claude-opus-5-6"]?.released).toBe("2026-12-22");
   });
 });

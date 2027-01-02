@@ -2062,15 +2062,26 @@ export class UserHub extends Agent<HarnessEnv> {
         const models = existing.models as VendorEntry["models"];
         const known = new Set(models.map((m) => canonicalModelId(vendor, m.id)));
         const suggested = new Set(catalogModelIds(vendor, catalog, "suggested"));
-        const types = new Map(listed.map((m) => [canonicalModelId(vendor, m.id), m.type]));
+        const liveMeta = new Map(
+          listed.map((m) => [
+            canonicalModelId(vendor, m.id),
+            {
+              ...(m.type ? { type: m.type } : {}),
+              ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+              ...(m.maxInput !== undefined ? { maxInput: m.maxInput } : {}),
+              ...(m.maxOutput !== undefined ? { maxOutput: m.maxOutput } : {}),
+              ...(m.released !== undefined ? { released: m.released } : {}),
+            },
+          ]),
+        );
         const added = listed
           .filter((m) => !known.has(canonicalModelId(vendor, m.id)))
           .map((m) => ({ ...m, enabled: suggested.has(m.id) }));
         const chat = (m: (typeof added)[number]) => isChatModel({ vendor, model: m.id }, catalog, m.type);
         input.models = [
           ...models.map((m) => {
-            const type = types.get(canonicalModelId(vendor, m.id));
-            return type ? { ...m, type } : m;
+            const meta = liveMeta.get(canonicalModelId(vendor, m.id));
+            return meta ? { ...m, ...meta } : m;
           }),
           // Chat first: a long list must not lose them at the limit.
           ...added.filter(chat),
@@ -2104,13 +2115,21 @@ export class UserHub extends Agent<HarnessEnv> {
       // a choice of the User, so the catalog and the live list continue to control it.
       const suggested = new Set(catalogModelIds(vendor, await this.modelCatalog(), "suggested"));
       const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
-      const saved = new Map((current?.models as VendorEntry["models"] | undefined)?.map((m) => [m.id, m.type]));
+      const saved = new Map((current?.models as VendorEntry["models"] | undefined)?.map((m) => [m.id, m]));
       input.models = input.models
         .filter((m) => !m.enabled || !suggested.has(m.id) || saved.has(m.id))
-        // The type is from the vendor, never from the app. An older app does not send it back.
+        // Metadata is from the vendor, never from the app. An older app does not send it back.
         .map(({ id, enabled }) => {
-          const type = saved.get(id);
-          return type ? { id, enabled, type } : { id, enabled };
+          const prev = saved.get(id);
+          return {
+            id,
+            enabled,
+            ...(prev?.type ? { type: prev.type } : {}),
+            ...(prev?.contextWindow !== undefined ? { contextWindow: prev.contextWindow } : {}),
+            ...(prev?.maxInput !== undefined ? { maxInput: prev.maxInput } : {}),
+            ...(prev?.maxOutput !== undefined ? { maxOutput: prev.maxOutput } : {}),
+            ...(prev?.released !== undefined ? { released: prev.released } : {}),
+          };
         });
     }
     this.db

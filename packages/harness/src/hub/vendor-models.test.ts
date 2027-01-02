@@ -132,3 +132,88 @@ it("lists only the speech Models of ElevenLabs, with its own key header (#216)",
     { id: "eleven_v4", type: "speech" },
   ]);
 });
+
+it("reads context window, maximum output, and release date from OpenRouter, Vercel AI Gateway, and Workers AI", async () => {
+  const or = await discoverModels(
+    "openrouter",
+    null,
+    async () => "fake",
+    async () =>
+      Response.json({
+        data: [
+          {
+            id: "river/river-1-base",
+            context_length: 1_048_576,
+            created: 1_798_811_598,
+            top_provider: { max_completion_tokens: 131_072 },
+            architecture: { output_modalities: ["text"] },
+          },
+          {
+            id: "example/invalid",
+            context_length: 0,
+            created: -5,
+            top_provider: { max_completion_tokens: null },
+            architecture: { output_modalities: ["text"] },
+          },
+        ],
+      }),
+  );
+  expect(or).toEqual([
+    {
+      id: "river/river-1-base",
+      type: "chat",
+      contextWindow: 1_048_576,
+      maxOutput: 131_072,
+      released: "2027-01-01",
+    },
+    { id: "example/invalid", type: "chat" },
+  ]);
+
+  const vg = await discoverModels(
+    "vercel-ai-gateway",
+    null,
+    async () => "fake",
+    async () =>
+      Response.json({
+        data: [
+          {
+            id: "alibaba/qwen-3-14b",
+            type: "language",
+            context_window: 40_960,
+            max_tokens: 16_384,
+            released: 1_745_798_400,
+            created: 1_755_815_280,
+          },
+        ],
+      }),
+  );
+  expect(vg).toEqual([
+    {
+      id: "alibaba/qwen-3-14b",
+      type: "chat",
+      contextWindow: 40_960,
+      maxOutput: 16_384,
+      released: "2025-04-28",
+    },
+  ]);
+
+  const wai = await discoverModels(
+    "workers-ai",
+    base,
+    async () => "fake",
+    async () =>
+      Response.json({
+        result: [
+          {
+            name: "@cf/cloudflare/clef",
+            task: { name: "Text Generation" },
+            properties: [
+              { property_id: "context_window", value: "65536" },
+              { property_id: "vision", value: "true" },
+            ],
+          },
+        ],
+      }),
+  );
+  expect(wai).toEqual([{ id: "@cf/cloudflare/clef", type: "chat", contextWindow: 65_536 }]);
+});
