@@ -75,6 +75,11 @@ it("offers Linux Pairing and rejects arguments before starting a privileged proc
   }
 });
 
+it("requires a terminal to issue an owner code", () => {
+  expect(cli("code").stderr).toContain("interactive terminal");
+  expect(cli("code", "extra").stderr).toContain("Usage: duckbot code");
+});
+
 it("passes only complete folder commands to the Linux Bridge", async () => {
   expect(cli("--help").stdout).toContain("folders");
   for (const args of [["list"], ["add", "/srv/a b"], ["remove", "/srv/a b"]]) {

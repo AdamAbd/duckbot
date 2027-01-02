@@ -25,6 +25,11 @@ function startBridge(system, args) {
   return status === null ? { error: "The Bridge could not run." } : { status };
 }
 
+function code(args) {
+  if (args.length) return { error: "Usage: duckbot code" };
+  return require("./terminal.cjs").startCheck("Issue a new owner code", undefined, undefined, "code");
+}
+
 // Register only shipped commands. Installer handlers run in this process.
 /**
  * @typedef {{ output?: string, error?: string, status?: number }} Result
@@ -35,7 +40,10 @@ function startBridge(system, args) {
  */
 async function run(
   argv,
-  installer = new Map([["deploy", deploy]]),
+  installer = new Map([
+    ["deploy", deploy],
+    ["code", code],
+  ]),
   bridge = new Set(["pair", "status", "unpair", "folders"]),
   system = `${process.platform}-${process.arch}`,
 ) {

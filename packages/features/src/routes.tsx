@@ -7,6 +7,7 @@ import { ErrorScreen, HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRout
 import { matchPattern, useNavigation } from "./navigation";
 import { adminRoutes } from "./screens/admin";
 import { SignInScreen, SignUpScreen } from "./screens/auth/auth-screen";
+import { OwnerSetupScreen } from "./screens/auth/owner-setup-screen";
 import { ResetPasswordScreen } from "./screens/auth/reset-password-screen";
 import { ChatScreen } from "./screens/chat/chat-screen";
 import { routes as botsRoutes } from "./screens/bots";
@@ -35,6 +36,7 @@ export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   // The guard shows `Keep your account?` on each route. An account that is not in deletion goes home.
   { path: "/keep-account", access: "public", component: HomeRedirect },
   // Also for a signed-in User: the link in the email must open.
+  { path: "/setup", access: "public", title: "Set up your server", component: OwnerSetupScreen },
   { path: "/reset-password", access: "public", title: "Reset password", component: ResetPasswordScreen },
   { path: "/chat", access: "user", component: (PLATFORM as string) === "native" ? ChatListScreen : HomeRedirect },
   { path: "/chat/$bot", access: "user", component: ChatScreen },

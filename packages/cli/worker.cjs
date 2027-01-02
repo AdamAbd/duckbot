@@ -112,7 +112,7 @@ async function upload(api, script, record, release, config, expected, values) {
     main_module: config.manifest.mainModule,
     compatibility_date: config.compatibilityDate,
     compatibility_flags: config.compatibilityFlags,
-    assets: { jwt, config: { run_worker_first: true } },
+    assets: { jwt, config: { run_worker_first: false } },
     tags: ["install-" + record.intents.worker],
     migrations: { new_tag: "v1", new_sqlite_classes: classes },
     bindings: expected.map((binding) =>

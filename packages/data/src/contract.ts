@@ -1821,11 +1821,30 @@ export const API = {
     response: Ok,
     summary: "Remove a Skill and its files.",
   }),
+  ownerStatus: route({
+    method: "GET",
+    path: "/api/setup",
+    body: undefined,
+    response: z.object({ registered: z.boolean() }),
+    summary: "Check if the server already has an owner.",
+  }),
+  setupOwner: route({
+    method: "POST",
+    path: "/api/setup",
+    body: z.strictObject({
+      code: z.string().trim().min(1).max(128),
+      password: z.string().min(8).max(128),
+      email: z.string().trim().toLowerCase().max(254).pipe(z.email()).optional(),
+      timezone: z.string().max(128).optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Use a terminal code to create the owner or reset the password.",
+  }),
   getPasswordReset: route({
     method: "GET",
     path: "/api/password-reset",
     body: undefined,
-    response: z.object({ available: z.boolean() }),
+    response: z.object({ available: z.boolean(), owner: z.boolean().optional() }),
     summary: "Can this server send a reset link by email? No session.",
   }),
   requestPasswordReset: route({
