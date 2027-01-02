@@ -1,3 +1,5 @@
+import { queryKeys, type ApiClient } from "@duckbot/data";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { Platform as RN } from "react-native";
 
@@ -182,4 +184,52 @@ export async function presentLocalPush(input: { title: string; body?: string; da
     },
     trigger: RN.OS === "android" ? { channelId: NEEDS_YOU_CHANNEL } : null,
   });
+}
+
+type Desk = Awaited<ReturnType<ApiClient["listDesk"]>>;
+
+/** Observe existing Desk loads. A missing row can mean a filter or the limit on older items. */
+export function watchDeskNotifications(client: QueryClient, userId: string, active: () => boolean, since: number) {
+  if (RN.OS !== "android") return;
+  let watching = true;
+  const current = () =>
+    watching &&
+    active() &&
+    onlineManager.isOnline() &&
+    client.getQueryData<Awaited<ReturnType<ApiClient["me"]>>>(queryKeys.me)?.user.id === userId;
+  const starts = new WeakMap<object, number>();
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") return;
+    const { query, action } = event;
+    const [key, scope] = query.queryKey;
+    if (key !== "desk" || scope === "item" || query.queryKey.length !== 3) return;
+    if (action.type === "fetch" && current()) starts.set(query, Date.now());
+    if (action.type !== "success" || action.manual || !current()) return;
+    const started = starts.get(query);
+    if (started === undefined) return;
+    const desk = query.state.data as Desk;
+    const closed = new Map(
+      desk.doneWhileAway
+        .filter((item) => item.type === "approval" && (item.state === "resolved" || item.state === "expired"))
+        .map((item) => [item.id, item]),
+    );
+    if (!closed.size) return;
+    void Notifications.getPresentedNotificationsAsync()
+      .then(async (notifications) => {
+        for (const { date, request } of notifications) {
+          if (!current()) return;
+          if (!(date >= since && date <= started)) continue;
+          const data = request.content.data;
+          if (data?.kind !== "approval-needed" || typeof data.deskItemId !== "string") continue;
+          const item = closed.get(data.deskItemId);
+          if (!item || (data.approvalId !== undefined && data.approvalId !== item.refId)) continue;
+          await Notifications.dismissNotificationAsync(request.identifier).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  });
+  return () => {
+    watching = false;
+    unsubscribe();
+  };
 }

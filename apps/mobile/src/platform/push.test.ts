@@ -1,3 +1,5 @@
+import { QueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@duckbot/data";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Response = {
@@ -12,6 +14,7 @@ const n = vi.hoisted(() => ({
   granted: false,
   token: vi.fn(),
   category: vi.fn(async () => null),
+  presented: vi.fn(),
   dismissed: [] as string[],
 }));
 
@@ -34,10 +37,11 @@ vi.mock("expo-notifications", () => ({
     n.listener = l;
     return { remove: () => (n.listener = null) };
   }),
+  getPresentedNotificationsAsync: n.presented,
   dismissNotificationAsync: vi.fn(async (id: string) => void n.dismissed.push(id)),
 }));
 
-const { ensurePushSetup, onPushAction, registerPush } = await import("./push");
+const { watchDeskNotifications, ensurePushSetup, onPushAction, registerPush } = await import("./push");
 
 const response = (actionIdentifier: string, data: unknown, identifier = "n1"): Response => ({
   actionIdentifier,
@@ -171,4 +175,88 @@ it("ignores a tap that predates the selected server", () => {
   const stop = onPushAction(got, 100);
   expect(got).not.toHaveBeenCalled();
   stop();
+});
+
+it("removes only Android Approval alerts that a successful Desk load proves closed", async () => {
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.me, { user: { id: "user" } });
+  const alert = (id: string, kind = "approval-needed") => ({
+    date: Date.now(),
+    request: { identifier: id, content: { data: { deskItemId: id, kind } } },
+  });
+  n.presented.mockResolvedValue([
+    alert("answered"),
+    alert("expired"),
+    alert("pending"),
+    alert("new"),
+    alert("report", "report"),
+    alert("routine", "routine"),
+    alert("test", "test"),
+  ]);
+  const stop = watchDeskNotifications(client, "user", () => true, 0);
+  await client.fetchQuery({
+    queryKey: queryKeys.desk(),
+    queryFn: async () => ({
+      needsYou: [{ id: "pending", type: "approval", state: "open" }],
+      doneWhileAway: [
+        { id: "answered", type: "approval", state: "resolved" },
+        { id: "expired", type: "approval", state: "expired" },
+        { id: "routine", type: "routine", state: "resolved" },
+      ],
+    }),
+  });
+  await vi.waitFor(() => expect(n.dismissed).toEqual(["answered", "expired"]));
+  stop?.();
+  client.clear();
+});
+
+const resolvedDesk = {
+  needsYou: [],
+  doneWhileAway: [{ id: "item", refId: "approval", type: "approval", state: "resolved" }],
+};
+const notice = (date: number, approvalId = "approval") => ({
+  date,
+  request: { identifier: "notice", content: { data: { kind: "approval-needed", deskItemId: "item", approvalId } } },
+});
+
+it("ignores cached Desk data, a failed reload and a notification newer than the load", async () => {
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.me, { user: { id: "user" } });
+  const queryKey = queryKeys.desk();
+  n.presented.mockReset().mockResolvedValue([notice(Date.now() + 60_000), notice(10), notice(200, "another")]);
+  const stop = watchDeskNotifications(client, "user", () => true, 100);
+  client.setQueryData(queryKey, resolvedDesk);
+  await expect(
+    client.fetchQuery({
+      queryKey,
+      retry: false,
+      queryFn: async () => {
+        throw Error("offline");
+      },
+    }),
+  ).rejects.toThrow("offline");
+  expect(n.presented).not.toHaveBeenCalled();
+  await client.fetchQuery({ queryKey, queryFn: async () => resolvedDesk });
+  expect(n.presented).toHaveBeenCalledOnce();
+  expect(n.dismissed).toEqual([]);
+  stop?.();
+  client.clear();
+});
+
+it.each(["logout", "switch", "unmount"])("stops a pending notification read on %s", async (change) => {
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.me, { user: { id: "user" } });
+  const pending = Promise.withResolvers<ReturnType<typeof notice>[]>();
+  n.presented.mockReset().mockReturnValue(pending.promise);
+  const stop = watchDeskNotifications(client, "user", () => true, 0);
+  await client.fetchQuery({ queryKey: queryKeys.desk(), queryFn: async () => resolvedDesk });
+  expect(n.presented).toHaveBeenCalledOnce();
+  if (change === "logout") client.clear();
+  if (change === "switch") client.setQueryData(queryKeys.me, { user: { id: "other" } });
+  if (change === "unmount") stop?.();
+  pending.resolve([notice(1)]);
+  await pending.promise;
+  expect(n.dismissed).toEqual([]);
+  stop?.();
+  client.clear();
 });

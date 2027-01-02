@@ -745,6 +745,8 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
 - **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm uses the background retry delays. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
+  - Android removes a notification when a successful Desk load shows the same Approval as resolved or expired.
+    A missing item gives no proof. The phone keeps newer notifications and makes no extra request.
   - An Approval from chat sends no push while a Surface has the chat of this Bot open. On web and Desktop, a hidden tab or window still counts as open. A phone has no open chat when the app is in the background or the phone is locked. An Approval from background work always sends one.
   - A Bot or Channel chat counts as open only with an open socket and a connection or ping in the last 150 seconds.
     The server saves the connection time in the socket attachment. A closing socket stops counting immediately.

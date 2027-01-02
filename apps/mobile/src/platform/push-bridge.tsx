@@ -4,7 +4,7 @@ import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-que
 import { phonePushRefresh } from "./phone-push";
 import { router } from "expo-router";
 import { useEffect } from "react";
-import { onPushAction, setPushBots } from "./push";
+import { onPushAction, setPushBots, watchDeskNotifications } from "./push";
 import { answerFromPush, pushTarget } from "./push-actions";
 
 /** Registers this phone for push after sign-in and routes notification taps and actions. */
@@ -14,6 +14,10 @@ export function PushBridge({ active, since }: { active: () => boolean; since: nu
   const qc = useQueryClient();
   const userId = me.data?.user.id;
   const { phonePush } = usePlatform();
+
+  useEffect(() => {
+    if (userId) return watchDeskNotifications(qc, userId, active, since);
+  }, [qc, userId, active, since]);
 
   useEffect(() => {
     setPushBots(me.data?.bots ?? []);
