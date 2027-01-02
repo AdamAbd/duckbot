@@ -171,6 +171,10 @@ export function newDesktopId(): string {
   return `dsk_${[...bytes].map((b) => alphabet[b % 36]).join("")}`;
 }
 
+function usesFolder(path: string, root: string) {
+  return path === root || path.startsWith(root + "/") || path.startsWith(root + "\\");
+}
+
 export class RelayCore {
   private readonly pending = new Map<string, Pending>();
   private seq = 0;
@@ -582,16 +586,7 @@ export class RelayCore {
         id,
       )
       .toArray();
-    if (
-      active.some(
-        (r) =>
-          r.path == null ||
-          r.path === path ||
-          String(r.path).startsWith(path + "/") ||
-          String(r.path).startsWith(path + "\\"),
-      )
-    )
-      return false;
+    if (active.some((row) => typeof row.path !== "string" || usesFolder(row.path, path))) return false;
     this.p.sql.exec("INSERT INTO removed_folders VALUES (?,?)", id, path);
     this.sendRemoval(id, path);
     return true;
@@ -800,10 +795,7 @@ export class RelayCore {
       path &&
       !path.startsWith("@bot/") &&
       desktop?.foldersUpdatedAt &&
-      (!desktop.folders.some(
-        (f) => path === f.path || path.startsWith(f.path + "/") || path.startsWith(f.path + "\\"),
-      ) ||
-        path.split(/[\\/]/).includes(".."))
+      (!desktop.folders.some((f) => usesFolder(path, f.path)) || path.split(/[\\/]/).includes(".."))
     ) {
       return {
         ok: false as const,
