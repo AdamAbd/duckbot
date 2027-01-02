@@ -1,3 +1,4 @@
+import { SettingsSkeleton } from "../settings-skeleton";
 import { botCharacter } from "../../bots/contacts";
 import { useBots, useEmailSettings, useUpdateEmailSettings } from "@duckbot/data";
 import { EmailAddressText } from "@duckbot/domain";
@@ -8,7 +9,7 @@ import { LoadFailure } from "../../desk/load-failure";
 import { CopyEmail, EmailService } from "./email-service";
 import { Plus, Mail } from "lucide-react";
 import { DuckAvatar, Icon } from "@duckbot/ui";
-import { LoadingRows, TextField, errorMessage, failedToLoad } from "../parts";
+import { TextField, errorMessage, failedToLoad } from "../parts";
 import { FormDialog } from "../unsaved";
 
 export function EmailSection({ open, params }: SettingsPageProps) {
@@ -19,7 +20,18 @@ export function EmailSection({ open, params }: SettingsPageProps) {
   const setup = params["show"] === "setup";
   const [removing, setRemoving] = useState<string | null>(null);
   if (failedToLoad(email)) return <LoadFailure subject="your email settings" onRetry={() => email.refetch()} />;
-  if (!email.data) return <LoadingRows />;
+  if (!email.data)
+    return (
+      <Box role="progressbar" aria-label="Loading" className="flex flex-col gap-5">
+        <SettingsSkeleton
+          sections={[
+            { id: "service", rows: 1 },
+            { id: "bots", rows: 3 },
+            { id: "senders", rows: 2 },
+          ]}
+        />
+      </Box>
+    );
   const data = email.data;
   const extra = data.allowedSenders.filter((a) => a !== data.accountEmail);
   const remove = (address: string) => {

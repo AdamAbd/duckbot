@@ -152,7 +152,6 @@ export function EmailService({
           >
             {step === "key" ? (
               <>
-                {" "}
                 <MaskedField
                   id="resend-key"
                   label="Full access key"
