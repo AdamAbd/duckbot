@@ -31,9 +31,14 @@ const { Route } = await import("../routes/api/bots.$bot.live");
 type Handler = (ctx: { request: Request; params: { bot: string } }) => Promise<Response>;
 const handlers = (Route.options as unknown as { server: { handlers: Record<string, Handler> } }).server.handlers;
 
-const post = (bot = "cos") =>
+const post = (bot = "cos", words?: string) =>
   handlers.POST!({
-    request: new Request("https://duckbot.test/api/bots/cos/live", { method: "POST" }),
+    request: new Request("https://duckbot.test/api/bots/cos/live", {
+      method: "POST",
+      ...(words === undefined
+        ? {}
+        : { body: JSON.stringify({ words }), headers: { "Content-Type": "application/json" } }),
+    }),
     params: { bot },
   });
 beforeEach(() => {
@@ -64,4 +69,15 @@ it("limits requests per User, omits private fields and keeps tokens out of logs 
   expect(h.liveToken).toHaveBeenCalledTimes(6);
   for (const log of [console.log, console.info, console.warn, console.error])
     expect(JSON.stringify(vi.mocked(log).mock.calls)).not.toMatch(/ek_fake|sample-byok/);
+});
+
+it("allows a silent reconnect and limits all token requests together", async () => {
+  for (let i = 0; i < 6; i++) expect((await post()).status).toBe(200);
+  const silent = await post("cos", "");
+  expect(silent.status).toBe(200);
+  expect(silent.headers.get("cache-control")).toContain("no-store");
+  expect(h.liveToken).toHaveBeenLastCalledWith("");
+  for (let i = 7; i < 16; i++) expect((await post("cos", "a flower")).status).toBe(200);
+  expect((await post("cos", "a flower")).status).toBe(429);
+  expect(h.liveToken).toHaveBeenCalledTimes(16);
 });

@@ -103,7 +103,7 @@ The call replaces the Composer. The User can mute the microphone, show captions,
 A recoverable OpenAI error leaves the call open. WebRTC has ten seconds to recover from a temporary disconnection.
 A failed peer or closed channel stops the microphone. The call shows `Connecting again…` for up to one minute.
 Each attempt gets a fresh token. The first attempt starts after one second. Later attempts wait five seconds.
-The server allows 16 token requests per User per minute. A reconnect keeps the original clock and mute setting.
+The server allows six starts and up to 16 total token requests per User per minute. A reconnect keeps the original clock and mute setting.
 OpenAI gets up to 8,000 characters of recent redacted words and up to four short tool results from this call.
 The Surface requests Stop for an interrupted action. It never submits that action again.
 After one minute, the call ends.
