@@ -30,7 +30,7 @@ it("requires an explicit backup decision for every store and table", () => {
   for (const [schema, names] of [
     [
       bot,
-      "chat_position activity_log app_tool_classes approvals coding_permissions coding_run_output coding_runs delegated_approvals delegations long_term_memory memory_changelog memory_vectors messages missed_runs pictures profile_entries profile_proposals reactions reported_items routines runs settings surface_runs tasks threads triggers turn_chunks turns usage_daily work_steps",
+      "chat_position activity_log app_tool_classes approvals coding_permissions coding_run_output coding_runs delegated_approvals delegations long_term_memory memory_changelog memory_vectors messages messages_fts messages_fts_config messages_fts_content messages_fts_data messages_fts_dirty messages_fts_docsize messages_fts_idx messages_fts_state missed_runs pictures profile_entries profile_proposals reactions reported_items routines runs settings surface_runs tasks threads triggers turn_chunks turns usage_daily work_steps",
     ],
     [
       hub,

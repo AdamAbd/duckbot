@@ -174,7 +174,14 @@ it("loads every object into empty migrated stores with outbound work disabled", 
       },
     });
     for (const table of tableNames(storage.db)) {
-      if (table.startsWith("__") || table === "chat_position" || table === "messages") continue;
+      if (
+        table.startsWith("__") ||
+        table === "chat_position" ||
+        table === "messages" ||
+        table === "messages_fts" ||
+        table.startsWith("messages_fts_")
+      )
+        continue;
       const columns = storage.db.prepare('PRAGMA table_info("' + table + '")').all();
       const values = columns.map((c) => (c.type === "INTEGER" ? 1 : JSON.stringify(kind + "." + table + "." + c.name)));
       storage.db.prepare('INSERT INTO "' + table + '" VALUES (' + values.map(() => "?").join(",") + ")").run(...values);
@@ -233,7 +240,7 @@ it("loads every object into empty migrated stores with outbound work disabled", 
   expect(target.get("DesktopRelay")!.kv.get("folder:desk")).toBe("folder");
   for (const [kind, storage] of target) {
     for (const table of tableNames(storage.db)) {
-      if (table.startsWith("__")) continue;
+      if (table.startsWith("__") || table === "messages_fts" || table.startsWith("messages_fts_")) continue;
       const read = 'SELECT * FROM "' + table + '"';
       const excluded = [
         "push_subscriptions",

@@ -424,9 +424,20 @@ async function seeded(): Promise<World> {
     const bot = w.bot(id);
     const db = w.botDb(id);
     for (const table of tableNames(db)) {
-      if (table.startsWith("cf_agents") || table.startsWith("__") || table.includes("migrations")) continue;
+      if (
+        table.startsWith("cf_agents") ||
+        table.startsWith("__") ||
+        table.includes("migrations") ||
+        table === "messages_fts" ||
+        table.startsWith("messages_fts_")
+      )
+        continue;
       seed(db, table, id);
     }
+    db.prepare("INSERT INTO messages_fts (content, thread_id, message_id) VALUES (?, 'main', ?)").run(
+      `private messages_fts ${id}`,
+      `fts_${id}`,
+    );
     db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('name', ?, 1)").run(JSON.stringify(NAMES[id]));
     await bot.addLongTerm(`The User likes ${id}`);
     await bot.schedule(60, "fireRoutine", { routineId: "rtn_1" });
