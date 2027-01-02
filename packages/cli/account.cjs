@@ -1,6 +1,6 @@
 const { randomBytes } = require("node:crypto");
 
-const { installations, classes, checkAccountId, checkResources } = require("./installation.cjs");
+const { resourceNames, installations, classes, checkAccountId, checkResources } = require("./installation.cjs");
 // Published defaults, not entitlements. A list can cover only one page or jurisdiction.
 const resources = [
   { key: "worker", path: "workers/scripts", permission: "Workers Scripts", free: 100, paid: 500 },
@@ -96,31 +96,44 @@ async function readList(requestPage, buckets = false) {
   return rows;
 }
 
-async function checkAccount({ ask, write, request, home }) {
+async function checkAccount({
+  ask,
+  write,
+  request,
+  home,
+  release,
+  mode,
+  socket,
+  cancelled = new AbortController().signal,
+}) {
+  const store = installations(home);
   let records;
   try {
-    records = installations(home).list();
+    records = store.list();
   } catch {
     return stop("Check ~/.duckbot-installations for a pending write. Restore damaged records from backup.");
   }
+  if (mode === "--resume" && !records.length) return stop("Restore the installation record from backup.");
   write(
     "\n  Create a User API token for the target account. Set expiry within 24 hours.\n" +
       "  https://dash.cloudflare.com/profile/api-tokens\n" +
-      "  Read only: Account Settings, Workers Scripts, D1, Workers KV Storage,\n" +
-      "  Workers R2 Storage and Vectorize. Revoke the token after the check.\n",
+      "  Read Account Settings. Grant Edit for Workers Scripts, D1, Workers KV Storage,\n" +
+      "  Workers R2 Storage and Vectorize. Revoke the token on exit.\n",
   );
-  const token = await ask("  Cloudflare User API token (hidden): ", true);
+  let token = await ask("  Cloudflare User API token (hidden): ", true);
   if (!token) return { output: unchanged };
 
   // Never propagate a response body or transport error to the terminal.
   const expired = new Error();
   const limited = new Error();
+  let access = cancelled;
   async function get(path) {
+    access.throwIfAborted();
     const response = await request("https://api.cloudflare.com/client/v4" + path, {
       method: "GET",
       headers: { Authorization: "Bearer " + token },
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.any([access, AbortSignal.timeout(15000)]),
     });
     // Cloudflare answers 400 to a token with an incorrect format, for example after an incomplete paste.
     if (response.status === 401 || (response.status === 400 && path === "/user/tokens/verify")) throw expired;
@@ -137,6 +150,7 @@ async function checkAccount({ ask, write, request, home }) {
     const remaining = Date.parse(grant?.result?.expires_on) - Date.now();
     if (grant?.result?.status !== "active" || !(remaining > 0 && remaining <= 86400000)) return stop(authorization);
 
+    access = AbortSignal.any([cancelled, AbortSignal.timeout(remaining)]);
     const visible = await readList((page) => get("/accounts?page=" + page + "&per_page=50"));
     if (!visible?.length) {
       write("  Missing permission or account: Account Settings Read\n");
@@ -146,19 +160,19 @@ async function checkAccount({ ask, write, request, home }) {
     let target = accounts[0];
     if (accounts.length > 1) {
       accounts.forEach(({ label }, index) => write("  " + (index + 1) + ". " + label + "\n"));
-      const choice = await ask("Choose an account number: ");
+      const choice = await ask("Choose an account number: ", false, access);
       if (!choice) return { output: unchanged };
       target = accounts[Number(choice) - 1];
       if (!/^[1-9]\d*$/.test(choice) || !target) return stop("Choose a listed account.");
     }
 
     const base = "/accounts/" + target.id + "/";
-    let record = records[0];
-    if (records.length > 1) {
+    let record = mode === "--new" ? undefined : records[0];
+    if (mode !== "--new" && records.length > 1) {
       records.forEach(({ installationId, accountId }, index) =>
         write("  " + (index + 1) + ". " + installationId + " (" + accountId + ")\n"),
       );
-      const choice = await ask("Choose an installation number: ");
+      const choice = await ask("Choose an installation number: ", false, access);
       if (!choice) return { output: unchanged };
       record = records[Number(choice) - 1];
       if (!/^[1-9]\d*$/.test(choice) || !record) return stop("Choose a listed installation.");
@@ -166,6 +180,12 @@ async function checkAccount({ ask, write, request, home }) {
     const conflict = checkAccountId(record, target);
     if (conflict) return stop(conflict.replaceAll(token, "[hidden]"));
 
+    if (record && release && record.releaseDigest !== release.digest)
+      return stop("Use the original signed release for this installation.");
+    if (record && release && record.completedSteps.includes("installed"))
+      return stop("Already installed. Use --new for a second server.");
+    if (record && release && mode !== "--resume")
+      return stop("Run npx duckbot deploy --resume to continue or use --new for a second server.");
     const name = record?.installationId ?? "duckbot-" + randomBytes(6).toString("hex");
     const worker = name + "-web";
     write("\n  Account     " + target.label + " (Cloudflare)\n");
@@ -208,7 +228,9 @@ async function checkAccount({ ask, write, request, home }) {
       return stop("Add the missing Read permissions to your token.");
     }
 
-    const mismatch = checkResources(record, name, inventory);
+    const pending = {};
+    const mismatch = checkResources(record, name, inventory, pending, mode === "--new" && records.length > 0);
+    const names = resourceNames(record, name);
     if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
     if (!record) write("  No local record. For an existing server, restore its record from backup.\n");
     write("  Address     https://" + worker + "." + subdomain + ".workers.dev\n");
@@ -219,26 +241,49 @@ async function checkAccount({ ask, write, request, home }) {
   Check your plan before installation. Cloudflare selects placement.
 
   ${record ? "Installation resources" : "New resources"} in Cloudflare
-  Worker ${worker} with one KV namespace (${worker}-kv)
-  D1 database ${name}
-  R2 file bucket ${worker}-r2
-  Vectorize index ${name}-memory
+  Worker ${worker} with one KV namespace (${names.kv})
+  D1 database ${names.database}
+  R2 file bucket ${names.bucket}
+  Vectorize index ${names.index}
+  Each new store gets a random suffix for recovery.
   Durable Object classes: ${classes.join(", ")}
 
   Cloudflare stores chats, Memory and files. Only Cloudflare receives this check.
   When enabled, Model vendors receive requests, Composio receives App data,
   Instabox receives Computer tasks and Infisical receives Secrets.
+  Enable R2 first. Usage above free limits can cost money.
+  The installer never upgrades your plan. Check Workers and Vectorize limits.
   Cloudflare may charge you: https://dash.cloudflare.com/billing
 
 `);
-    const answer = await ask("? Install to this account? (y/N) ");
-    return /^y(es)?$/i.test(answer ?? "")
-      ? { error: "  Installation is not available yet.\n" + unchanged }
-      : { output: unchanged };
+    const answer = await ask("? Install to this account? (y/N) ", false, access);
+    if (access.aborted || Date.parse(grant.result.expires_on) <= Date.now()) return stop(authorization);
+    if (!/^y$/i.test(answer ?? "")) return { output: unchanged };
+    if (!release) return stop("Check the signed release.");
+    return await require("./install.cjs").install({
+      store,
+      record,
+      pending,
+      release,
+      write,
+      request,
+      socket,
+      readList,
+      name,
+      accountId: target.id,
+      origin: "https://" + worker + "." + subdomain + ".workers.dev",
+      token: () => token,
+      cancelled,
+      access,
+      expires: Date.parse(grant.result.expires_on),
+    });
   } catch (error) {
     if (error === incomplete)
       return stop("The check is incomplete. Check the account and resource lists in Cloudflare.");
     return stop(error === expired ? authorization : error === limited ? limit : unavailable);
+  } finally {
+    token = "";
+    write("  Revoke the User API token in Cloudflare. The installer cannot revoke it.\n");
   }
 }
 

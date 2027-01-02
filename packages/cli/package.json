@@ -11,6 +11,10 @@
     "terminal.cjs",
     "account.cjs",
     "installation.cjs",
+    "install.cjs",
+    "database.cjs",
+    "worker.cjs",
+    "qr.cjs",
     "release-key.cjs",
     "dist/pin.json",
     "dist/server.bin"

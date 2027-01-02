@@ -1,6 +1,8 @@
 import { failEvent, logEvent } from "@duckbot/harness";
 import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
 import { canOpenAdmin } from "./server/admin";
+import { env } from "./server/env";
+import { pendingSetup } from "./server/owner-setup";
 import { servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
@@ -25,10 +27,12 @@ async function workerEvent<T>(event: string, handle: () => T | Promise<T>): Prom
 
 export default {
   async scheduled() {
+    if (env.OWNER_SETUP) return;
     await workerEvent("worker.scheduled", wakeDueAccounts);
   },
   fetch(request: Request): Response | Promise<Response> {
     return workerEvent("worker.fetch", () => {
+      if (env.OWNER_SETUP) return pendingSetup(request);
       const pathname = new URL(request.url).pathname;
       const match = CHAT_SOCKET_PATTERN.exec(pathname);
       if (match?.[1]) return handleChatSocket(request, match[1]);
@@ -52,6 +56,7 @@ export default {
   },
   // M8 Email Surface: one Email Routing catch-all rule sends every Bot address here.
   email(message: ForwardableEmailMessage): Promise<void> {
+    if (env.OWNER_SETUP) return Promise.resolve(message.setReject("Owner setup required"));
     return workerEvent("worker.email", () => handleInboundEmail(message));
   },
 };
