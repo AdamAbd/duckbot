@@ -106,6 +106,8 @@ Rules of the design:
 
 ### M9 — Check the account and release
 
+See [Check a server release](server-release.md) for the signature check and the owner steps.
+
 **Result for the User:** The User sees permissions, limits, data destinations and billing links before authorization.
 
 **Dependencies:** Phase 2. Work can start before the Entry Gate passes. M9 reaches Users only as part of the M10 release.

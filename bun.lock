@@ -138,6 +138,9 @@
       "bin": {
         "duckbot": "duckbot.cjs",
       },
+      "devDependencies": {
+        "@types/node": "catalog:",
+      },
     },
     "packages/data": {
       "name": "@duckbot/data",

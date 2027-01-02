@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { deploy } = require("./release.cjs");
 const { spawnSync } = require("node:child_process");
 const { version } = require("./package.json");
 
@@ -17,7 +18,19 @@ function startBridge(system, args) {
 }
 
 // Register only shipped commands. Installer handlers run in this process.
-function run(argv, installer = new Map(), bridge = new Set(), system = `${process.platform}-${process.arch}`) {
+/**
+ * @typedef {{ output?: string, error?: string, status?: number }} Result
+ * @param {string[]} argv
+ * @param {Map<string, (args: string[]) => Result>} installer
+ * @param {Set<string>} bridge
+ * @returns {Result}
+ */
+function run(
+  argv,
+  installer = new Map([["deploy", deploy]]),
+  bridge = new Set(),
+  system = `${process.platform}-${process.arch}`,
+) {
   if (installer.has("unpair") || bridge.has("remove") || [...bridge].some((name) => installer.has(name))) {
     throw new Error("Invalid command registration. Reserve remove for the installer and unpair for the Bridge.");
   }
