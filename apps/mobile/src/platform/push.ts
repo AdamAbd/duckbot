@@ -201,15 +201,15 @@ export function watchDeskNotifications(client: QueryClient, userId: string, acti
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const { query, action } = event;
-    const [key, scope] = query.queryKey;
-    if (key !== "desk" || scope === "item" || query.queryKey.length !== 3) return;
+    if (query.queryKey[0] !== queryKeys.allDesk[0]) return;
     if (action.type === "fetch" && current()) starts.set(query, Date.now());
     if (action.type !== "success" || action.manual || !current()) return;
     const started = starts.get(query);
     if (started === undefined) return;
-    const desk = query.state.data as Desk;
+    const data = query.state.data as Desk | Desk["doneWhileAway"][number];
+    const items = "doneWhileAway" in data ? data.doneWhileAway : [data];
     const closed = new Map(
-      desk.doneWhileAway
+      items
         .filter((item) => item.type === "approval" && (item.state === "resolved" || item.state === "expired"))
         .map((item) => [item.id, item]),
     );
@@ -219,10 +219,10 @@ export function watchDeskNotifications(client: QueryClient, userId: string, acti
         for (const { date, request } of notifications) {
           if (!current()) return;
           if (!(date >= since && date <= started)) continue;
-          const data = request.content.data;
-          if (data?.kind !== "approval-needed" || typeof data.deskItemId !== "string") continue;
-          const item = closed.get(data.deskItemId);
-          if (!item || (data.approvalId !== undefined && data.approvalId !== item.refId)) continue;
+          const payload = request.content.data;
+          if (payload?.kind !== "approval-needed" || typeof payload.deskItemId !== "string") continue;
+          const item = closed.get(payload.deskItemId);
+          if (!item || (payload.approvalId !== undefined && payload.approvalId !== item.refId)) continue;
           await Notifications.dismissNotificationAsync(request.identifier).catch(() => {});
         }
       })

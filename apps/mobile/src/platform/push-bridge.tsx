@@ -3,7 +3,7 @@ import { toast } from "@duckbot/ui";
 import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { phonePushRefresh } from "./phone-push";
 import { router } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { onPushAction, setPushBots, watchDeskNotifications } from "./push";
 import { answerFromPush, pushTarget } from "./push-actions";
 
@@ -15,7 +15,8 @@ export function PushBridge({ active, since }: { active: () => boolean; since: nu
   const userId = me.data?.user.id;
   const { phonePush } = usePlatform();
 
-  useEffect(() => {
+  // Subscribe before the tab bar starts its first Desk load.
+  useLayoutEffect(() => {
     if (userId) return watchDeskNotifications(qc, userId, active, since);
   }, [qc, userId, active, since]);
 

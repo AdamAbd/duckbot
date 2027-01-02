@@ -263,3 +263,17 @@ it.each(["logout", "switch", "unmount"])("stops a pending notification read on %
   stop?.();
   client.clear();
 });
+
+it("also removes an alert when the matching Desk detail loads after an answer", async () => {
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.me, { user: { id: "user" } });
+  n.presented.mockReset().mockResolvedValue([notice(1)]);
+  const stop = watchDeskNotifications(client, "user", () => true, 0);
+  await client.fetchQuery({
+    queryKey: queryKeys.deskItem("item"),
+    queryFn: async () => resolvedDesk.doneWhileAway[0]!,
+  });
+  await vi.waitFor(() => expect(n.dismissed).toEqual(["notice"]));
+  stop?.();
+  client.clear();
+});
