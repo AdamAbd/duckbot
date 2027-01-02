@@ -246,16 +246,19 @@ it("ignores cached Desk data, a failed reload and a notification newer than the 
 it.each(["logout", "switch", "unmount"])("stops a pending notification read on %s", async (change) => {
   const client = new QueryClient();
   client.setQueryData(queryKeys.me, { user: { id: "user" } });
-  const pending = Promise.withResolvers<ReturnType<typeof notice>[]>();
-  n.presented.mockReset().mockReturnValue(pending.promise);
+  let finish!: (notifications: ReturnType<typeof notice>[]) => void;
+  const pending = new Promise<ReturnType<typeof notice>[]>((resolve) => {
+    finish = resolve;
+  });
+  n.presented.mockReset().mockReturnValue(pending);
   const stop = watchDeskNotifications(client, "user", () => true, 0);
   await client.fetchQuery({ queryKey: queryKeys.desk(), queryFn: async () => resolvedDesk });
   expect(n.presented).toHaveBeenCalledOnce();
   if (change === "logout") client.clear();
   if (change === "switch") client.setQueryData(queryKeys.me, { user: { id: "other" } });
   if (change === "unmount") stop?.();
-  pending.resolve([notice(1)]);
-  await pending.promise;
+  finish([notice(1)]);
+  await pending;
   expect(n.dismissed).toEqual([]);
   stop?.();
   client.clear();
