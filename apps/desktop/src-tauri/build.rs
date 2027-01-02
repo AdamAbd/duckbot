@@ -29,6 +29,7 @@ const COMMANDS: &[&str] = &[
     "bridge_folders_list",
     "bridge_folders_add",
     "bridge_folders_remove",
+    "bridge_folders_answer",
     "bridge_sessions_list",
     "bridge_sessions_stop_all",
 ];

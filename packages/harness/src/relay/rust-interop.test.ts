@@ -274,18 +274,22 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
       expect(t.relay.getDesktop(desktopId)?.protocol).toBe(protocol);
       await answer(socket, t, "projects.list", '{"folders":[],"updatedAt":0}');
       const count = socket.frames.length;
-      if (protocol === 1)
+      if (protocol === 1) {
+        expect(await t.relay.command(desktopId, "folders.request", {})).toMatchObject({
+          ok: false,
+          error: { code: "unknown_command" },
+        });
         expect(await t.relay.command(desktopId, "folders.remove", { path: "/project" })).toMatchObject({
           ok: false,
           error: { code: "unknown_command" },
         });
+      }
       for (const name of [
         "view.start",
         "view.control",
         "view.end",
         "trust.revoke",
         "desktop.wake",
-        "folders.request",
         "agents.install",
         "agents.update",
         "agents.signIn",

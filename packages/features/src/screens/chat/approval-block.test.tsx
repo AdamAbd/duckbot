@@ -139,6 +139,14 @@ it("announces a new Routine in the same region only after the server confirms it
   expect(result.textContent).toBe("Routine created");
 });
 
+it("keeps the exact email on a Live Call Approval", async () => {
+  const input = { to: "a@b.c", subject: "Hi", body: "Original", emailThreadId: "t1" };
+  show({ runId: "run_live_1", toolName: "send_email", actionClass: "send", input });
+  await screen.findByRole("button", { name: "Approve send" });
+  expect(labels()).not.toContain("Edit");
+  expect(labels()).toContain("Deny");
+});
+
 it("sends the edited email only", async () => {
   const input = { to: "a@b.c", subject: "Hi", body: "Old", emailThreadId: "t1" };
   const { server, resolveApproval } = show({ toolName: "send_email", actionClass: "send", input });

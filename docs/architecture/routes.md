@@ -242,7 +242,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=computers&computer=<id>` opens one Computer. The page has power and key controls. The User can add, change, or remove a folder here.
 - `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing or a cloud connection. The User can open it again from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
-- `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))
+- `?settings=computers&desktop=<id>&add=folder` — Request a folder. Only the paired Desktop can allow it ([M39](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))
 - `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot data: Runs for each day and Bot, and BYOK tokens). `&show=bots` opens the `Bots` tab
 
@@ -378,10 +378,14 @@ A grant expires after 30 seconds. A session ends after 15 minutes or after four 
 
 ## Desktop-Only Screens
 
-Folder allowlist configuration has no web route. The User configures allowed local directories strictly inside the Desktop app ([bridge.md](./bridge.md)). [M39](../roadmap/phase-3-cli.md) plans a request from each Surface with a confirmation on that Desktop or a trusted phone.
+Settings can request a folder on each Surface. Only the paired Desktop can grant access.
 
 ### Desktop folders
 
 `PATCH /api/desktops/:desktopId` accepts `{ action: "remove", path, updatedAt }` from the signed-in User.
 Use the timestamp from `foldersUpdatedAt`. A changed list, active Run or unsupported Desktop returns 409.
 Removal keeps all files and takes effect even when Desktop is offline.
+
+`PATCH /api/desktops/:desktopId` also accepts `{ action: "request", path, surface }` and `{ action: "cancel", id }`.
+Settings shows `Cancel` during the 24 hours and `Ask again` after expiry.
+There is no HTTP route to allow a folder. The paired Desktop shows the question after it connects.

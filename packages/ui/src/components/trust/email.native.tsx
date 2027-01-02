@@ -70,6 +70,7 @@ export function EmailSendPreview({
   edited,
   status = "pending",
   error,
+  fixedInput,
   onEdit,
   onBodyChange,
   onCancel,
@@ -124,14 +125,16 @@ export function EmailSendPreview({
       ) : (
         <View className="flex-row flex-wrap items-center gap-2 p-2">
           <Button onPress={onSend} disabled={state === "limit"}>
-            Send
+            {fixedInput ? "Approve send" : "Send"}
           </Button>
           <Button variant="outline" onPress={onDeny}>
             Deny
           </Button>
-          <Button className="ml-auto" variant="ghost" onPress={onEdit}>
-            Edit
-          </Button>
+          {fixedInput ? null : (
+            <Button className="ml-auto" variant="ghost" onPress={onEdit}>
+              Edit
+            </Button>
+          )}
         </View>
       )}
     </EmailFrame>

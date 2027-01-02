@@ -178,7 +178,7 @@ function RequestCard({
         edited={draft !== null && draft !== email.body}
         status={busy === "approving" ? "sending" : busy === "denying" ? "denying" : "pending"}
         {...(error ? { error } : {})}
-        onEdit={() => setEditing(true)}
+        {...(approval.runId?.startsWith("run_live_") ? { fixedInput: true } : { onEdit: () => setEditing(true) })}
         onBodyChange={setDraft}
         onCancel={() => {
           setDraft(null);

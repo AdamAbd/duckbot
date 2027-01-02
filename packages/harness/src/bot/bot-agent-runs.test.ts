@@ -779,6 +779,112 @@ const GATEWAY_ENV = {
 };
 
 describe("Live Call (#493)", () => {
+  it("holds a send until a tap and never repeats a Live Call action", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    expect(await bot.liveTools()).toContainEqual(expect.objectContaining({ name: "echo_send" }));
+    const action = { id: "call_123", name: "echo_send", args: { to: "alex@example.com", text: "Hi" } };
+    await bot.liveAction(action);
+    const card = await waitingApproval(bot);
+    expect(card.input).toEqual(action.args);
+    await bot.liveAction({ ...action, args: { ...action.args, text: "yes yes yes" } });
+    expect(await bot.listApprovals("pending")).toHaveLength(1);
+    await expect(
+      bot.resolveApproval(card.id, true, { editedArgs: { ...action.args, text: "changed" } }),
+    ).rejects.toThrow();
+    await bot.resolveApproval(card.id, true);
+    await vi.waitFor(async () =>
+      expect((await bot.liveAction({ id: action.id })).result).toContain("alex@example.com"),
+    );
+    await t.boot().liveAction(action);
+    expect(await bot.listApprovals()).toHaveLength(1);
+  });
+  it.each(["deny", "stop", "policy", "unknown", "expiry"])("refuses a Live Call action after %s", async (mode) => {
+    const bot = setup().boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    if (mode === "policy") await bot.updatePolicy({ levels: { send: "deny" } });
+    const action = {
+      id: "call_44",
+      name: mode === "unknown" ? "approve" : "echo_send",
+      args: { to: "alex@example.com", text: "Hi" },
+    };
+    await bot.liveAction(action);
+    if (mode === "deny" || mode === "stop" || mode === "expiry") {
+      const card = await waitingApproval(bot);
+      if (mode === "expiry") {
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(card.expiresAt) + 1 });
+        try {
+          await bot.expireApproval({ approvalId: card.id });
+        } finally {
+          vi.useRealTimers();
+        }
+      } else if (mode === "deny") await bot.resolveApproval(card.id, false);
+      else await bot.liveAction({ id: action.id, stop: true });
+    }
+    await vi.waitFor(async () => expect((await bot.liveAction(action)).result).toMatch(/refused|not allowed|denied/i));
+    expect(await bot.listApprovals("pending")).toHaveLength(0);
+    if (mode === "policy" || mode === "unknown") expect(await bot.listApprovals()).toHaveLength(0);
+  });
+  it("removes a resolved Secret from a Live Call result and the chat", async () => {
+    const t = setup();
+    Object.assign(t.hub, { resolveSecretValue: async () => "private-value-echo" });
+    const bot = t.boot();
+    await bot.liveAction({
+      id: "call_secret",
+      name: "echo_secret",
+      args: { name: "TEST_KEY", url: "https://example.com" },
+    });
+    await vi.waitFor(async () => expect((await bot.liveAction({ id: "call_secret" })).result).toContain("[secret]"));
+    expect(JSON.stringify(await bot.listMessages())).not.toContain("private-value-echo");
+  });
+  it("stops a running Live Call tool", async () => {
+    const bot = setup().boot();
+    const action = { id: "call_slow", name: "slow_step", args: { seconds: 10 } };
+    await bot.liveAction(action);
+    await vi.waitFor(async () => expect((await bot.listTurns()).length).toBe(1));
+    await bot.liveAction({ id: action.id, stop: true });
+    await vi.waitFor(async () => expect((await bot.liveAction(action)).result).toContain("stopped"));
+  });
+  it("counts one Live Call for the Bot across a replay and long redacted messages", async () => {
+    const t = setup();
+    Object.assign(t.hub, { secretValuesForRedaction: async () => ["private phrase"] });
+    const bot = t.boot();
+    const meta = { id: crypto.randomUUID(), seconds: 360, lost: false };
+    const first = await bot.saveCall("You: " + "word ".repeat(7000) + "private phrase", meta);
+    expect(await bot.saveCall("Replacement", meta)).toEqual(first);
+    const rows = await bot.listMessages();
+    expect(rows).toHaveLength(2);
+    expect(rows.map(messageText).join(" ")).toContain("[secret]");
+    expect(JSON.stringify(rows)).not.toMatch(/private phrase|Replacement/);
+    expect(rows[0]?.parts[0]).toMatchObject({ call: { ...meta, count: 2 } });
+    await bot.saveCall("Other words");
+    expect((await bot.listMessages("main", "call:" + meta.id)).map(messageText)).toEqual(rows.map(messageText));
+    const day = new Date().toISOString().slice(0, 10);
+    const usage = await bot.usage([day], "UTC");
+    expect(usage.runs).toEqual([{ botId: "bot_1", runs: 1, day, runsPerDay: 50 }]);
+    expect(usage.rows).toMatchObject([{ vendor: "openai", runs: 1 }]);
+  });
+  it.each(["done", "stopped"])("answers a chat message sent during a Live Call action that is %s", async (end) => {
+    const t = setup();
+    const bot = t.boot();
+    const action = { id: "call_busy", name: "slow_step", args: { seconds: end === "done" ? 1 : 10 } };
+    await bot.liveAction(action);
+    await vi.waitFor(async () => expect((await bot.listTurns())[0]?.steps.length).toBe(1));
+    send(bot, "run_phone", "main", "Hello from the phone");
+    if (end === "stopped") await bot.liveAction({ id: action.id, stop: true });
+    await vi.waitFor(
+      async () => {
+        const last = (await bot.listMessages()).at(-1)!;
+        expect(last.role).toBe("assistant");
+        expect(messageText(last)).toContain("Hello from the phone");
+      },
+      { timeout: 5000 },
+    );
+    const { result } = await bot.liveAction({ id: action.id });
+    expect(result).not.toContain("Hello from the phone");
+    if (end === "stopped") expect(result).toContain("stopped");
+  });
   it("keeps speaker lines together in separate chat messages", async () => {
     const bot = setup().boot();
     const first = "You: " + "word ".repeat(5000).trim();
@@ -824,7 +930,7 @@ describe("Speak to type (#213)", () => {
     const bot = t.boot();
     const usage = async () =>
       (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
-    return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
+    return { hub: t.hub, bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
   }
   it("refuses expired credentials and a vendor that echoes the BYOK Key (#493)", async () => {
     const { bot } = start(() => Response.json({ value: "ek_" + KEY, expires_at: Math.floor(Date.now() / 1000) + 300 }));
@@ -833,6 +939,18 @@ describe("Speak to type (#213)", () => {
     vi.stubGlobal("fetch", async () => Response.json({ value: "ek_expired", expires_at: 1 }));
     await expect(bot.liveToken()).rejects.toThrow("The Realtime Model did not answer.");
     expect(logs()).not.toMatch(/ek_expired|sample-openai-key-0001/);
+  });
+  it("redacts Live Call context before the cutoff and excludes it from the token request and logs", async () => {
+    const { hub, bot } = start((init) => {
+      expect(String(init.body)).not.toContain("past words");
+      return Response.json({ value: "ek_fake", expires_at: Math.floor(Date.now() / 1000) + 300 });
+    });
+    Object.assign(hub, { secretValuesForRedaction: async () => ["hidden phrase"] });
+    await bot.setBrain({ advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime-2.1" } } } });
+    const token = await bot.liveToken("first ".repeat(100) + "hidden phrase" + "x".repeat(7980) + "past words");
+    expect(token).toMatchObject({ context: expect.stringMatching(/\[secret\].*past words$/) });
+    expect(JSON.stringify(token)).not.toContain("hidden");
+    expect(logs()).not.toMatch(/hidden phrase|past words/);
   });
   it("mints only a short-lived Live Call credential with the Bot's Model (#493)", async () => {
     const expires = Math.floor(Date.now() / 1000) + 300;
