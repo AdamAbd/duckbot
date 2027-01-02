@@ -47,7 +47,8 @@ it("uses only fixed cloud commands and needs a newer version from the installed 
   const client = new InstaboxClient({
     apiKey: "fake",
     fetch: async (_, init) => {
-      calls.push(JSON.parse(String(init?.body)).cmd);
+      if (typeof init?.body !== "string") throw new Error("Expected an Instabox JSON request");
+      calls.push(JSON.parse(init.body).cmd);
       return Response.json({
         exitCode: 0,
         stdout: responses.shift(),
@@ -73,7 +74,8 @@ it("checks public release tags without forwarding the installed version", async 
   };
   const calls: string[] = [];
   await checkRelease(item, async (url) => {
-    calls.push(String(url));
+    if (typeof url !== "string") throw new Error("Expected a release URL");
+    calls.push(url);
     return Response.json({ tag_name: "rust-v0.10.0" });
   });
   expect(calls).toEqual(["https://api.github.com/repos/openai/codex/releases/latest"]);
