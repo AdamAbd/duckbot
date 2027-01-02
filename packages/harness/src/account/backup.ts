@@ -26,7 +26,7 @@ export async function backupPage(storage: DurableObjectStorage, id: string, curs
   const alarm = lease.alarm === undefined ? await storage.getAlarm() : lease.alarm;
   const { sql, kv } = storage;
   const tables: Page["tables"] = [];
-  const state: { table: number; after?: number | string; kv?: string } = cursor ? JSON.parse(cursor) : { table: 0 };
+  const state: { table: number; after?: number; kv?: string } = cursor ? JSON.parse(cursor) : { table: 0 };
   const names = sql
     .exec<{ name: string }>(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name",
@@ -51,15 +51,23 @@ export async function backupPage(storage: DurableObjectStorage, id: string, curs
     if (!/^[a-zA-Z0-9_]+$/.test(name)) throw new Error("Unknown table");
     const rows: Record<string, unknown>[] = [];
     tables.push({ name, rows });
-    // The Agents scheduler uses a WITHOUT ROWID table with a text primary key.
-    const position = name === "cf_agents_jobs" ? "id" : "rowid";
-    const where = state.after === undefined ? "" : " WHERE " + position + " > ?";
-    const args = state.after === undefined ? [] : [state.after];
-    for (const { __position, ...row } of sql.exec(
-      "SELECT " + position + ' AS __position,* FROM "' + name + '"' + where + " ORDER BY " + position,
-      ...args,
-    )) {
-      state.after = typeof __position === "string" ? __position : Number(__position);
+    // The SDK owns tables without rowid and can use composite primary keys.
+    // Seek through long application histories. Scan SDK tables in primary key order.
+    const seek = [
+      "messages",
+      "turn_chunks",
+      "turns",
+      "work_steps",
+      "activity_log",
+      "coding_run_output",
+      "group_messages",
+      "channel_posts",
+    ].includes(name);
+    const statement = seek
+      ? 'SELECT rowid AS __position,* FROM "' + name + '" WHERE rowid>? ORDER BY rowid'
+      : 'SELECT * FROM "' + name + '" LIMIT -1 OFFSET ?';
+    for (const { __position, ...row } of sql.exec(statement, state.after ?? (seek ? Number.MIN_SAFE_INTEGER : 0))) {
+      state.after = seek ? Number(__position) : (state.after ?? 0) + 1;
       if (name === "settings" && row.key === "openDesktops") continue;
       if (name === "cf_agents_jobs" && row.fn === "deliverWaitingChat") continue;
       rows.push(row);

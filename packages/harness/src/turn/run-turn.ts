@@ -128,8 +128,9 @@ export interface TurnDeps {
   resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
   /** Steer: User messages sent during the turn, taken (and marked read) before each Model call. */
   takeSteer?: () => Array<{ id: string; text: string }>;
+  /** Pause before a Model or tool call and before processing a stream chunk. */
+  waitForBackup?: () => Promise<void>;
   /** Worked Trace step created or changed. */
-  beforeChunk?: () => Promise<void>;
   onStep?: (step: WorkStep) => void;
   /** Called with the redacted parts whenever they change in a way Surfaces should see (secret cards). */
   onSecretRequest?: (requestId: string) => void;
@@ -257,6 +258,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   let unavailableScript = false;
   let stopReason: string | null = null;
   const checkSkill = async () => {
+    if (deps.waitForBackup) await deps.waitForBackup();
     const reason = await deps.skillGuard?.check();
     if (reason) {
       stopReason = reason;
@@ -565,7 +567,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       }) as AsyncIterable<StreamChunk>;
 
       for await (const chunk of stream) {
-        if (deps.beforeChunk) await deps.beforeChunk();
+        if (deps.waitForBackup) await deps.waitForBackup();
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";

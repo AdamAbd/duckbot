@@ -1478,7 +1478,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             ? [...steer, { id: `note_${active.runId}`, text: secretAnswersNote(answers) }]
             : steer;
         },
-        beforeChunk: this.env.BACKUPS ? () => waitForBackup(this.ctx.storage) : undefined,
+        waitForBackup: this.env.BACKUPS ? () => waitForBackup(this.ctx.storage) : undefined,
         onStep: (step) => this.saveStep(active, step),
         onSecretRequest: (requestId) => {
           active.secretRequests.add(requestId);

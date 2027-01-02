@@ -71,3 +71,16 @@ it("keeps the original alarm when a waiting chat needs a wake-up", async () => {
   const page = await backupPage(storage as never, "copy");
   expect(page.tables.find((table) => table.name === "@alarm")?.rows).toEqual([{ alarm: null }]);
 });
+
+it("pages platform tables without rowid, including composite primary keys", async () => {
+  const storage = { ...fakeDoStorage(), getAlarm: async () => null };
+  storage.db.exec(`CREATE TABLE cf_agents_state(scope TEXT, seq INTEGER, PRIMARY KEY(scope,seq)) WITHOUT ROWID;
+ WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1100)
+ INSERT INTO cf_agents_state SELECT 'bot',i FROM n;`);
+  pause(storage as never, { id: "snapshot", until: Date.now() + 90000 });
+  const first = await backupPage(storage as never, "snapshot");
+  const next = await backupPage(storage as never, "snapshot", first.next);
+  expect(first.tables[0]!.rows).toHaveLength(1000);
+  expect(next.tables[0]!.rows).toHaveLength(100);
+  expect(next.tables[0]!.rows[0]).toEqual({ scope: "bot", seq: 1001 });
+});
