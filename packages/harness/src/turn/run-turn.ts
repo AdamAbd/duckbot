@@ -35,8 +35,15 @@ import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { AgentChat } from "./agent-chat";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
-import { compactHistory } from "./compact-history";
-import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf, type HistoryMessage } from "./messages";
+import { compactHistory, MAX_HISTORY_TOKENS, type CompactionRecord } from "./compact-history";
+import {
+  PartsBuilder,
+  toModelMessages,
+  toolResultPart,
+  secretRequestIdOf,
+  type HistoryMessage,
+  type MessageOrigin,
+} from "./messages";
 import { failureFields } from "./model-failure";
 import { isModelGone } from "./stopped-model";
 
@@ -135,6 +142,12 @@ export interface TurnDeps {
   onSecretRequest?: (requestId: string) => void;
   /** Extra middleware (Memory component seam, tests). */
   middleware?: ChatMiddleware[];
+  /** Saved compaction cut and persistence callback for this thread. */
+  compaction?: {
+    record: CompactionRecord | null;
+    save?: (record: CompactionRecord) => void | Promise<void>;
+    maxTokens?: (model: TurnModel) => number;
+  };
   now?: () => number;
 }
 
@@ -514,9 +527,16 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const effort = !(model.signedThinking && deps.resume);
 
     try {
+      const origins: Array<MessageOrigin | null> = [];
+      const modelIdKey = signerOf(model) ?? null;
+      const modelMaxTokens = deps.compaction?.maxTokens?.(model) ?? MAX_HISTORY_TOKENS;
+      const saved = deps.compaction?.record ?? null;
+      const attemptRecord =
+        saved && saved.overflow && saved.model && modelIdKey && saved.model !== modelIdKey ? null : saved;
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
         model: signerOf(model),
+        origins,
       });
       // The Bot did not answer the last User messages yet, so it reads the files of all of them.
       let unread = messages.map((m) => m.role).lastIndexOf("user");
@@ -549,13 +569,22 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             : [
                 compactHistory({
                   pinned: deps.sharedBotContext,
-                  onCompact: ({ before, messagesBefore, reason }) =>
+                  maxTokens: modelMaxTokens,
+                  modelKey: modelIdKey,
+                  origins,
+                  pendingToolCallIds: deps.resume?.pendingToolCallIds,
+                  record: attemptRecord,
+                  saveRecord: attempt === 0 ? deps.compaction?.save : undefined,
+                  onCompact: ({ before, after, messagesBefore, messagesAfter, reason }) =>
                     logEvent("info", "turn.compacted", {
                       botId: ctx.botId,
                       runId: ctx.runId,
+                      threadId: ctx.threadId,
                       reason,
                       inputTokens: before,
+                      outputTokens: after,
                       count: messagesBefore,
+                      length: messagesAfter,
                     }),
                 }),
               ]),

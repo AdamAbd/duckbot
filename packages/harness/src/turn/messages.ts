@@ -4,9 +4,19 @@ import { quotedTexts } from "./quotes";
 import { reactionNote } from "./reactions";
 
 export type HistoryMessage = Pick<ChatMessage, "role" | "parts" | "reactions"> & {
+  /** Persisted message ID (for stable compaction cuts). */
+  id?: string;
+  /** Persisted sequence number in the thread. */
+  seq?: number;
   /** Omit tool calls and tool results from the Model request (for example a finished Heartbeat). */
   omitTools?: boolean;
 };
+
+/** Persisted identity of the message that produced a `ModelMessage`. */
+export interface MessageOrigin {
+  id?: string;
+  seq?: number;
+}
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
 
@@ -27,7 +37,12 @@ type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
  */
 export function toModelMessages(
   history: ReadonlyArray<HistoryMessage>,
-  options: { pendingToolCallIds?: ReadonlySet<string>; model?: string } = {},
+  options: {
+    pendingToolCallIds?: ReadonlySet<string>;
+    model?: string;
+    /** Parallel array filled with the persisted origin (`id`, `seq`) of each emitted `ModelMessage`. */
+    origins?: Array<MessageOrigin | null>;
+  } = {},
 ): ModelMessage[] {
   const resolved = new Map<string, ToolResultPart>();
   for (const m of history) {
@@ -39,16 +54,29 @@ export function toModelMessages(
   const keep = (id: string) => resolved.has(id) || options.pendingToolCallIds?.has(id) === true;
 
   const out: ModelMessage[] = [];
+  const push = (msg: ModelMessage, source: HistoryMessage) => {
+    if (options.origins) {
+      options.origins.push(
+        source.id !== undefined || source.seq !== undefined
+          ? {
+              ...(source.id !== undefined ? { id: source.id } : {}),
+              ...(source.seq !== undefined ? { seq: source.seq } : {}),
+            }
+          : null,
+      );
+    }
+    out.push(msg);
+  };
   for (const m of history) {
     if (m.role === "system") continue;
     const byUser = m.reactions?.find((r) => r.author === "user");
     if (m.role === "user") {
       const texts = quotedTexts(m.parts);
       const text = texts.length > 0;
-      if (text && byUser) out.push({ role: "user", content: reactionNote(byUser, "the message below") });
-      out.push(...texts.map((content) => ({ role: "user" as const, content })));
+      if (text && byUser) push({ role: "user", content: reactionNote(byUser, "the message below") }, m);
+      for (const content of texts) push({ role: "user", content }, m);
       const byBot = m.reactions?.find((r) => r.author === "bot");
-      if (text && byBot) out.push({ role: "assistant", content: byBot.emoji });
+      if (text && byBot) push({ role: "assistant", content: byBot.emoji }, m);
       continue;
     }
     let text = "";
@@ -60,29 +88,32 @@ export function toModelMessages(
       if (!open) return;
       const hasText = text.trim().length > 0;
       if (hasText || calls.length > 0) {
-        out.push({
-          role: "assistant",
-          content: hasText ? text : null,
-          ...(calls.length > 0
-            ? {
-                toolCalls: calls.map((c) => ({
-                  id: c.id,
-                  type: "function" as const,
-                  function: { name: c.name, arguments: c.arguments || "{}" },
-                  ...(c.signature && c.signature.model === options.model
-                    ? { metadata: { thoughtSignature: c.signature.value } }
-                    : {}),
-                })),
-              }
-            : {}),
-        });
+        push(
+          {
+            role: "assistant",
+            content: hasText ? text : null,
+            ...(calls.length > 0
+              ? {
+                  toolCalls: calls.map((c) => ({
+                    id: c.id,
+                    type: "function" as const,
+                    function: { name: c.name, arguments: c.arguments || "{}" },
+                    ...(c.signature && c.signature.model === options.model
+                      ? { metadata: { thoughtSignature: c.signature.value } }
+                      : {}),
+                  })),
+                }
+              : {}),
+          },
+          m,
+        );
         emitted = true;
         for (const c of calls) {
           emittedCalls.add(c.id);
           const result = own.has(c.id) ? undefined : resolved.get(c.id);
           if (!result || moved.has(c.id)) continue;
           moved.add(c.id);
-          out.push({ role: "tool", content: result.content, toolCallId: c.id });
+          push({ role: "tool", content: result.content, toolCallId: c.id }, m);
         }
       }
       text = "";
@@ -103,14 +134,14 @@ export function toModelMessages(
         flush();
         if (!moved.has(p.toolCallId) && emittedCalls.has(p.toolCallId)) {
           moved.add(p.toolCallId);
-          out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
+          push({ role: "tool", content: p.content, toolCallId: p.toolCallId }, m);
         }
       }
     }
     flush();
     // A call that waits for its result must stay the last message.
     const waits = !m.omitTools && m.parts.some((p) => p.type === "tool-call" && !resolved.has(p.id) && keep(p.id));
-    if (emitted && byUser && !waits) out.push({ role: "user", content: reactionNote(byUser, "your message above") });
+    if (emitted && byUser && !waits) push({ role: "user", content: reactionNote(byUser, "your message above") }, m);
   }
   return out;
 }

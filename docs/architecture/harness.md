@@ -163,10 +163,14 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
   - A Heartbeat that waits for an Approval or a Secret keeps its tool calls until it ends.
   - A finished Heartbeat without report text leaves no empty message in the request.
   - Saved messages, the chat, and the Worked Trace stay unchanged.
-  - The harness first removes old tool results from the request. It keeps the newest 25 results and all chat text.
-  - If the request is still too long, the harness also removes the oldest messages. A short note replaces them.
-  - The instructions of a copied Bot always stay. The saved chat does not change, and the User sees all messages.
-  - If the Model refuses the length, the harness sends one shorter request of about 20,000 tokens.
+  - When a chat passes the limit, the harness shortens the request to about 60% of the limit (`COMPACTION_TARGET_RATIO`). It removes old tool results first, keeping up to 25 recent results and all chat text, and removes the oldest messages only when that is not enough. A short note replaces removed messages.
+  - Duck Bot saves one compaction record for each thread in `BotAgent` settings (`compaction:<threadId>`). The record stores only sequence numbers, message IDs, tool call IDs, and counts, never message text.
+  - Later turns and later Model calls in the same turn reuse that cut, so the start of the request stays identical byte for byte until the chat passes the limit again. Duck Bot also skips evicted rows when it reads `messages` from SQLite.
+  - Direct chat, Groups, Channels, and Delegations write their own thread record. Routines and Triggers read the chat record without changing it. Heartbeats, Email Runs, and resumed background Runs neither read nor write it. Backup Model failover never overwrites the record of the Main Model.
+  - A missing, broken, or outdated record (for example after an edit or retry) never stops a turn: Duck Bot calculates the cut again. Bot deletion and account deletion delete the record with the `BotAgent` storage.
+  - The instructions of a copied Bot and calls that wait for an Approval always stay. The saved chat does not change, and the User sees all messages.
+  - If the Model refuses the length, the harness sends one shorter request of about 20,000 tokens and saves that limit for the same Model so later turns fit on the first attempt.
+  - Each compaction writes one `turn.compacted` log event with counts and token estimates only.
   - A Coding Agent has its own limit, so these rules do not apply to it.
 - **Failed Model calls:** `model.call_failed` logs a known provider code, the HTTP status, and the provider request ID. It never logs the error message.
 - Mark a BYOK Key rejected only after repeated `401` or `403` responses.
