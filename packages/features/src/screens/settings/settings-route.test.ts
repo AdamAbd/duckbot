@@ -106,7 +106,7 @@ describe("the tab list", () => {
           .filter((t) => t.group === group)
           .map((t) => t.label),
       ]);
-    const bots = ["Bots", ["Bots", "Models", "Apps", "Skills", "Vault", "Computers"]];
+    const bots = ["Bots", ["Bots", "Models", "Apps", "Skills", "Email", "Vault", "Computers"]];
     for (const mobile of [false, true])
       expect(groups(mobile)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });
@@ -140,6 +140,7 @@ describe("the tab list", () => {
       "show",
       "skill",
       "slot",
+      "view",
     ]);
     for (const tab of settingsTabs(true))
       for (const { label, params } of tab.settings) {

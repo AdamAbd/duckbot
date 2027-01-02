@@ -100,7 +100,7 @@ export async function getEmailSettings(userId: string, accountEmail: string): Pr
           botId: b.id,
           botSlug: b.slug,
           botName: b.name,
-          address: connection ? b.slug + "@" + domain : botEmailAddress(b.slug, row.handle, domain),
+          address: botEmailAddress(b.slug, connection ? null : row.handle, domain),
         }))
       : [],
     allowedSenders: [account, ...row.allowedSenders.filter((a) => a !== account)],

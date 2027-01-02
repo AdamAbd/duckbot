@@ -661,7 +661,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { Page: EmailSection, narrowTitle: "below", reads: ["add"] },
       { Page: EmailSection, narrowTitle: "below", when: { view: "setup" }, title: "Set up email" },
     ],
-    settings: [{ label: "Allowed senders", words: ["Resend", "Cloudflare Email", "Bot address", "domain"] }],
+    settings: [
+      { label: "Email service", words: ["Resend", "Cloudflare Email", "Bot address", "domain"] },
+      { label: "Allowed senders" },
+    ],
   },
   {
     id: "vault",

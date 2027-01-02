@@ -141,9 +141,9 @@ export type IncomingEmail = z.infer<typeof IncomingEmail>;
 
 // ------------------------------------------------------------------------------- Addresses
 
-/** `<bot>.<handle>@<domain>` (lowercase). */
-export function botEmailAddress(botSlug: string, handle: string, domain: string): string {
-  return `${botSlug}.${handle}@${domain}`.toLowerCase();
+/** Only the operator domain needs a handle. A Bot keeps its slug after a rename. */
+export function botEmailAddress(botSlug: string, handle: string | null, domain: string): string {
+  return `${botSlug}${handle === null ? "" : "." + handle}@${domain}`.toLowerCase();
 }
 
 /** Bare lowercase address from `"Name" <a@b.c>` or `a@b.c`. Null when no address. */

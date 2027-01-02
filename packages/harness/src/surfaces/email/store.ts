@@ -230,7 +230,7 @@ export async function sendBotEmail(
   if (!deps.domain || !handle || !bot) {
     return { status: "not-sent", reason: "not-configured", message: "Email is not set up for this Bot." };
   }
-  const from = deps.connected ? bot.slug + "@" + deps.domain : botEmailAddress(bot.slug, handle, deps.domain);
+  const from = botEmailAddress(bot.slug, deps.connected ? null : handle, deps.domain);
   if (deps.approvedFrom !== undefined && from !== deps.approvedFrom)
     return { status: "not-sent", reason: "not-configured", message: "The sender changed. Check Email in Settings." };
   let thread: { id: string; subject: string } | null = null;
