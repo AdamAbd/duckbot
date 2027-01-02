@@ -296,8 +296,8 @@ function RequestDialog({ desktop, local = false }: { desktop: DesktopView; local
             label="Folder"
             autoFocus
             leading={
-              <Box className="pl-2 pr-1">
-                <Icon as={Folder} />
+              <Box className={kind === "mobile" ? "pl-1" : "pl-1.5 pr-1"}>
+                <Icon as={Folder} className="text-foreground" />
               </Box>
             }
             placeholder="~/Work/site"
