@@ -38,7 +38,10 @@ fn resolve(input: &str) -> Option<PathBuf> {
     }
     let home = canonicalize(&home_dir()).ok()?;
     #[cfg(windows)]
-    if input.starts_with(r"\\") && !input.starts_with(r"\\?\") { return None; }
+    if !matches!(Path::new(input).components().next(), Some(Component::Prefix(p))
+        if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_))) && !input.starts_with("~/") {
+        return None;
+    }
     let path = match input.strip_prefix("~/") {
         Some(relative) if !Path::new(relative).is_absolute() => home.join(relative),
         Some(_) => return None,

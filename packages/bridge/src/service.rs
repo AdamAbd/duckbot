@@ -343,6 +343,7 @@ impl Bridge {
             ConnState::Revoked => {
                 // §4.3 4403: stop Runs, delete the device key and the folder list, show "Pair again".
                 // The next Pairing starts at `No access`, as after Unpair.
+                self.request.lock().unwrap().take();
                 self.runner().stop_all(CancelReason::Revoked).await;
                 let _ = self.keys.wipe();
                 let _ = self.folders.clear();
@@ -510,6 +511,7 @@ impl Bridge {
     /// key and the folder list. The next Pairing starts at `No access` with a new key.
     pub async fn unpair(self: &Arc<Self>) -> Result<BridgeStatus, String> {
         self.pair_cancel();
+        self.request.lock().unwrap().take();
         self.runner().stop_all(CancelReason::Revoked).await;
         self.stop_relay();
         let id = self.persisted.lock().unwrap().desktop_id.take();

@@ -19,7 +19,7 @@ import {
   Text,
   InlineEmpty,
 } from "@duckbot/ui";
-import { Folder, Ellipsis, Plus, Clock } from "lucide-react";
+import { Folder, Ellipsis, Plus } from "lucide-react";
 import { useState } from "react";
 import { FormDialog } from "../settings/unsaved";
 import { errorMessage, TextField } from "../settings/parts";
@@ -186,6 +186,44 @@ export function RemoteFolders({
           ) : undefined
         }
         items={[
+          ...(request
+            ? [
+                {
+                  id: request.id,
+                  title: request.path,
+                  media: <Icon as={Folder} className="size-4" />,
+                  description: request.failed
+                    ? "Check the folder on " + desktop.name
+                    : request.expired
+                      ? "No yes in 24 hours"
+                      : "Allow it on " + desktop.name,
+                  actions: (
+                    <Box className="flex flex-row gap-1">
+                      {retry ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={action.isPending}
+                          onClick={() => ask(request.path)}
+                        >
+                          Ask again
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={action.isPending}
+                        onClick={() => send({ action: "cancel", id: request.id })}
+                      >
+                        Cancel
+                      </Button>
+                    </Box>
+                  ),
+                },
+              ]
+            : desktop.folders.length
+              ? []
+              : [{ id: "none", title: "No access" }]),
           ...desktop.folders.map((f) => {
             const users = inUse(f.path);
             const label = displayPath(f.path);
@@ -212,44 +250,6 @@ export function RemoteFolders({
               ),
             };
           }),
-          ...(request
-            ? [
-                {
-                  id: request.id,
-                  title: request.path,
-                  media: <Icon as={Clock} className="size-4" />,
-                  description: request.failed
-                    ? "Check the folder on " + desktop.name
-                    : request.expired
-                      ? "No yes in 24 hours"
-                      : "Allow it on " + desktop.name,
-                  actions: (
-                    <Box className="flex flex-row gap-1">
-                      {retry ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={action.isPending}
-                          onClick={() => ask(request.path)}
-                        >
-                          Ask again
-                        </Button>
-                      ) : null}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={action.isPending}
-                        onClick={() => send({ action: "cancel", id: request.id })}
-                      >
-                        Cancel
-                      </Button>
-                    </Box>
-                  ),
-                },
-              ]
-            : desktop.folders.length
-              ? []
-              : [{ id: "none", title: "No access" }]),
         ]}
       />
       {desktop.folders.length ? (
