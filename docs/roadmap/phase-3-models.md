@@ -61,6 +61,7 @@ The owner made these decisions on 24 December 2026.
 - `CodingAgent` contains `claude-code`, `codex`, and `agy` (`packages/domain/src/vendor-policy.ts`).
 - A Model Slot stores the vendor, the Model, Effort, and speed. For a Coding Agent, it also stores the computer ([Computer of a Coding Agent](#computer-of-a-coding-agent)).
 - The picker has search and favorites ([#202](https://github.com/AdamAbd/duckbot/issues/202)). `UserHub` stores the favorites, not the Model slot.
+- Each provider orders its Models with `sortProviderModels()` ([#500](https://github.com/AdamAbd/duckbot/issues/500)): favorites and selected Model first, active Models from newest to oldest, undated active Models by name, `Stops soon`, then `Stopped`. Special variants stay out of the default list and remain searchable.
 
 ### Scope
 

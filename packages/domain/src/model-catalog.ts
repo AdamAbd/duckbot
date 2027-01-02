@@ -87,6 +87,8 @@ export const ModelCapabilities = z.object({
   maxOutput: OptionalTokenLimit,
   /** Vendor release date (`YYYY-MM-DD`). Absent for rolling aliases and Models without a date. */
   released: OptionalReleaseDate,
+  /** A special variant (for example a healthcare Model). Not suggested in the default list, but search finds it. */
+  special: z.boolean().optional().catch(undefined),
 });
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
 
@@ -306,6 +308,20 @@ const NOT_AT_VENDOR = new Set([
 ]);
 
 /**
+ * Special variants in the snapshot. They keep their capabilities, but they are not suggested in the default
+ * picker list unless selected or favorited. Search still finds them.
+ */
+const SPECIAL_VARIANTS = new Set([
+  ...keys(
+    "openai",
+    `gpt-5.6-cyber
+     gpt-6-astra-healthcare gpt-6-luna-healthcare gpt-6.1-sol-healthcare gpt-6.1-terra-healthcare
+     gpt-6.2-astra-healthcare gpt-6.2-sol-healthcare gpt-6.3-astra-healthcare`,
+  ),
+  ...keys("google", "gemini-3.1-pro-preview-customtools"),
+]);
+
+/**
  * Token limits and release dates of chat Models from https://models.dev/api.json (checked on 2 January 2027).
  *
  * - Rolling Google `-latest` aliases (`gemini-pro-latest`, `gemini-flash-latest`, `gemini-flash-lite-latest`) omit
@@ -452,6 +468,7 @@ const entries = (vendor: ModelVendor, ids: string, model: ModelCapabilities) =>
       {
         ...model,
         ...(FAST.has(key) ? { fast: true } : {}),
+        ...(SPECIAL_VARIANTS.has(key) ? { special: true } : {}),
         ...(stops ? { stops } : {}),
         ...(meta
           ? {
@@ -505,9 +522,79 @@ export function catalogModelIds(
   return Object.entries(catalog).flatMap(([key, { suggested }]) => {
     if (!key.startsWith(`${vendor}/`) || (NOT_AT_VENDOR.has(key) && !suggested)) return [];
     const model = key.slice(vendor.length + 1);
-    if (only && !(suggested && isChatModel({ vendor, model }, catalog))) return [];
+    if (only && !(suggested && isChatModel({ vendor, model }, catalog) && !isSpecialModel({ vendor, model }, catalog)))
+      return [];
     return modelStop({ vendor, model }, now, catalog)?.soon ? [] : [model];
   });
+}
+
+/** True when the catalog marks this Model as a special variant. */
+export const isSpecialModel = (ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG): boolean =>
+  modelCapabilities(ref, catalog)?.special === true;
+
+export interface SortModelsOptions {
+  catalog?: ModelCatalog;
+  now?: Date;
+  /** Model ID of the selected Model for this provider, if any. */
+  selected?: string | null | undefined;
+  /** Canonical keys (`modelKey(ref)`) of favorite Models. */
+  favorites?: ReadonlySet<string> | undefined;
+  /** Display name for alphabetical ordering; defaults to the last path segment of the ID. */
+  label?: ((id: string) => string) | undefined;
+}
+
+const defaultModelName = (id: string) => id.split("/").pop() ?? id;
+
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Sorts the Models of one provider deterministically:
+ * 1. Favorites (stay on top even when stopping or stopped).
+ * 2. Selected Model (stays on top even when stopping or stopped).
+ * 3. Active Models with a release date, newest to oldest.
+ * 4. Active Models without a release date, by name.
+ * 5. `Stops soon`, then `Stopped`.
+ *
+ * Equal dates break by display name (case-insensitive) and then raw Model ID, so server input order
+ * never changes the result.
+ */
+export function sortProviderModels<T extends { id: string; released?: string | undefined }>(
+  vendor: ModelVendor,
+  models: readonly T[],
+  options: SortModelsOptions = {},
+): T[] {
+  const catalog = options.catalog ?? MODEL_CATALOG;
+  const now = options.now ?? new Date();
+  const selected = options.selected ?? null;
+  const favorites = options.favorites;
+  const label = options.label ?? defaultModelName;
+  const keyed = models.map((model) => {
+    const ref: ModelRef = { vendor, model: model.id };
+    const stop = modelStop(ref, now, catalog);
+    const stopRank = stop?.stopped ? 2 : stop?.soon ? 1 : 0;
+    const fav = favorites?.has(modelKey(ref)) ?? false;
+    const isSelected = selected === model.id;
+    const released = modelReleaseDate(ref, catalog, model);
+    const tier = fav ? 0 : isSelected ? 1 : stopRank === 0 ? (released ? 2 : 3) : stopRank === 1 ? 4 : 5;
+    return {
+      model,
+      tier,
+      stopRank,
+      released,
+      name: label(model.id).toLowerCase(),
+      id: model.id,
+    };
+  });
+  keyed.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (a.stopRank !== b.stopRank) return a.stopRank - b.stopRank;
+    if (a.released !== b.released) {
+      if (a.released && b.released) return a.released > b.released ? -1 : 1;
+      return a.released ? -1 : 1;
+    }
+    return compareText(a.name, b.name) || compareText(a.id, b.id);
+  });
+  return keyed.map((entry) => entry.model);
 }
 
 /** One form for `claude-sonnet-4.5`, `claude-sonnet-4-5`, and `Claude-Sonnet-4.5:free`. */

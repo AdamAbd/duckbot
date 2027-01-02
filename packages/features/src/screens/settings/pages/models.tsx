@@ -5,6 +5,7 @@ import {
   entryProvider,
   isAdvancedSlot,
   ModelSlot,
+  sortProviderModels,
   type ModelCatalog,
   type VendorEntry,
 } from "@duckbot/domain";
@@ -49,9 +50,11 @@ function Results({
   const hit = (text: string) => text.toLowerCase().includes(query);
   const found = vendors.flatMap((v) => [
     ...(hit(v.label) ? [{ v, title: v.label, description: modelsOn(v, catalog, web) }] : []),
-    ...visibleModels(v, catalog)
-      .filter((m) => hit(`${m.id} ${modelLabel(m.id)}`))
-      .map((m) => ({ v, title: modelLabel(m.id), description: `${v.label} · ${m.enabled ? "On" : "Off"}`, id: m.id })),
+    ...sortProviderModels(
+      v.vendor,
+      visibleModels(v, catalog).filter((m) => hit(`${m.id} ${modelLabel(m.id)}`)),
+      { catalog, label: modelLabel },
+    ).map((m) => ({ v, title: modelLabel(m.id), description: `${v.label} · ${m.enabled ? "On" : "Off"}`, id: m.id })),
   ]);
   if (!found.length)
     return (

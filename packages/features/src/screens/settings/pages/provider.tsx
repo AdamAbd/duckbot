@@ -20,6 +20,7 @@ import {
   modelType,
   providerModelId,
   providerOf,
+  sortProviderModels,
   supportedEfforts,
   VISIBLE_MODEL_TYPES,
   MODEL_KEY_BINDINGS,
@@ -298,9 +299,14 @@ export function ProviderPage({
     off: found.filter((m) => !m.on),
   };
   const shown = lists[list];
-  const groups = VISIBLE_MODEL_TYPES.map((type) => ({ type, models: shown.filter((m) => m.type === type) })).filter(
-    (g) => g.models.length > 0,
-  );
+  const groups = VISIBLE_MODEL_TYPES.map((type) => ({
+    type,
+    models: sortProviderModels(
+      entry.vendor,
+      shown.filter((m) => m.type === type),
+      { catalog: modelCatalog, label: modelLabel },
+    ),
+  })).filter((g) => g.models.length > 0);
   const view = `${list}/${query}`;
   const opened = folds?.view === view ? folds.open : {};
   const countOf = (models: typeof found) => {

@@ -256,6 +256,8 @@ it("Bot Panel: each card opens the picker with the favorites of the account", as
 });
 
 it("phone: the picker is a sheet, and the User can scroll to the last Model and select it", async () => {
+  // OpenAI stops gpt-4.1, so the list would end with it. As a favorite, it is at the top.
+  await api.setModelFavorite({ model: gpt("gpt-4.1"), favorite: true });
   b.viewport(360, 640);
   b.open(`${servers.webUrl}/chat/${BOT}?settings=models&slot=main`);
   b.waitFor(`${rows("Main model")}.length === ${MANY.length + 2}`, 60_000);
@@ -275,7 +277,7 @@ it("phone: the picker is a sheet, and the User can scroll to the last Model and 
   })()`);
   b.waitFor(inView);
   b.js(`(${last}.click(), true)`);
-  await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe(MANY.at(-1));
+  await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe("sample-model-9");
 });
 
 it("keeps both narrow Model searches on a borderless gray track", () => {
