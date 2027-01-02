@@ -34,12 +34,13 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | 22 | [roadmap/phase-3-ready-made-bots.md](./roadmap/phase-3-ready-made-bots.md) | M46 proposal for a tab with official Bots that the User adds as a copy |
 | 23 | [roadmap/phase-3-email.md](./roadmap/phase-3-email.md) | M47 proposal for Bot email with Cloudflare or Resend ([ADR 0016](./adr/0016-email-for-bots-byok.md)) |
 | 24 | [roadmap/phase-3-admin.md](./roadmap/phase-3-admin.md) | M48 proposal for the owner page with analytics and the catalogs of Skills and Bots ([ADR 0017](./adr/0017-admin-owner-only.md)) |
-| 25 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
-| 26 | [analysis/phase-3-feature-inventory.md](./analysis/phase-3-feature-inventory.md) | Routes, actions, recovery paths, and missing states of the 21 feature groups before the visual change |
-| 27 | [analysis/settings-dialog-base-ui.md](./analysis/settings-dialog-base-ui.md) | Comparison of the Settings Modal on Radix UI and Base UI, and the result for the migration |
-| 28 | [analysis/decision-model-cases.md](./analysis/decision-model-cases.md) | Labeled test set of the Decision Model, for the check of the owner |
-| 29 | [analysis/opencode-vendor-policy.md](./analysis/opencode-vendor-policy.md) | Vendor policy check and permission trial of OpenCode, for the decision of the owner |
-| 30 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
+| 25 | [roadmap/phase-3-performance.md](./roadmap/phase-3-performance.md) | M49–M50 proposal for a lower server cost and fast pages and chats |
+| 26 | [analysis/phase-1-2-audit.md](./analysis/phase-1-2-audit.md) | Audit scores for Phase 1 and Phase 2, and the Entry Gate for Phase 3 |
+| 27 | [analysis/phase-3-feature-inventory.md](./analysis/phase-3-feature-inventory.md) | Routes, actions, recovery paths, and missing states of the 21 feature groups before the visual change |
+| 28 | [analysis/settings-dialog-base-ui.md](./analysis/settings-dialog-base-ui.md) | Comparison of the Settings Modal on Radix UI and Base UI, and the result for the migration |
+| 29 | [analysis/decision-model-cases.md](./analysis/decision-model-cases.md) | Labeled test set of the Decision Model, for the check of the owner |
+| 30 | [analysis/opencode-vendor-policy.md](./analysis/opencode-vendor-policy.md) | Vendor policy check and permission trial of OpenCode, for the decision of the owner |
+| 31 | [testing.md](./testing.md) | Test commands, mobile test environments, and browser runtime research |
 
 ## Core Principles
 
@@ -76,6 +77,7 @@ The design follows the Agent Harness framework from Sarah (Composio), ["I revers
 | **3 (M46) · Proposal** | [Ready-made Bots](./roadmap/phase-3-ready-made-bots.md) | Web, Desktop and mobile | The User adds an official Bot for a task and starts a chat. |
 | **3 (M47) · Proposal** | [Email for Bots](./roadmap/phase-3-email.md) | Web, Desktop and mobile | The User connects Cloudflare or Resend, and all Bots send and receive email. |
 | **3 (M48) · Proposal** | [Admin](./roadmap/phase-3-admin.md) | Web, Desktop and mobile | The owner sees how Duck Bot is used, manages the catalogs, and stops a dangerous Skill. |
+| **3 (M49–M50) · Proposal** | [Server Cost and Speed](./roadmap/phase-3-performance.md) | Web, Desktop and mobile | Pages and chats open fast, and each User causes less server work. |
 
 ## Rejected Research Takeaways
 

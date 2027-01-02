@@ -520,6 +520,7 @@ Memory values use proportional set size (PSS) in MiB.
 - [Ready-made Bots](phase-3-ready-made-bots.md) covers M46.
 - [Email for Bots](phase-3-email.md) covers M47.
 - [Admin](phase-3-admin.md) covers M48. A User's own server gets the catalogs and the stops from the Duck Bot server (OD-20.1).
+- [Server Cost and Speed](phase-3-performance.md) covers M49 and M50.
 - [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) covers self-hosting and the Push Relay.
 
 Keep the [other expansion items](phase-2.md#phase-3-backlog) in the backlog.
