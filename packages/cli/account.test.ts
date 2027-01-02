@@ -294,6 +294,21 @@ it("requires recovery for a lost record on a later page", async () => {
   expect(output).not.toContain("Install to");
 });
 
+it("reads each page of a list that gives a total but no number of pages", async () => {
+  const page = (number: number, name: string) =>
+    Response.json({
+      success: true,
+      result: [{ name }],
+      result_info: { page: number, per_page: 1, count: 1, total_count: 2 },
+    });
+  const first = { "/d1/database": page(1, "other") };
+  const clear = await fake([token, ""], { ...first, "/d1/database?page=2": page(2, "another") }).run();
+  expect(clear).toContain("D1 Read: 2 visible");
+  expect(clear).toContain("Install to");
+  const lost = { "/d1/database": page(1, "other"), "/d1/database?page=2": page(2, "duckbot-old") };
+  expect(await fake([token], lost).run()).toContain("Found duckbot-old without a record");
+});
+
 it("stops for incomplete bucket lists", async () => {
   const output = await fake([token], {
     "/r2/buckets": Response.json({ success: true, result: { buckets: [] }, result_info: { cursor: "more" } }),

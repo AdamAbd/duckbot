@@ -76,6 +76,9 @@ async function readList(requestPage, buckets = false) {
       if (!Number.isSafeInteger(info.total_count) || (total !== undefined && total !== info.total_count))
         throw incomplete;
       total = info.total_count;
+      // Some lists give a total and a page size, but no number of pages.
+      if (info.total_pages === undefined && info.per_page > 0) pages = Math.ceil(total / info.per_page);
+      if (pages > 1000) throw incomplete;
     }
     if (
       (!items.length && (page > 1 || pages > 1)) ||
