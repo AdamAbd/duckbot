@@ -39,8 +39,7 @@ function checkRelease(archive, pin, publicKey) {
     if (offset !== archive.length || !manifest.equals(Buffer.from(JSON.stringify({ version, files: canonical }))))
       return refused;
     return {
-      output: "\n  Duck Bot " + version + " · signature is good\n\n  Installation is not available yet.",
-      status: 1,
+      output: "\n  Duck Bot " + version + " · signature is good",
     };
   } catch {
     return refused;
@@ -71,7 +70,9 @@ function deploy(args) {
   if (!key) return { error: "No release public key is pinned. Installation stopped." };
   try {
     const pin = JSON.parse(readBounded("pin.json", 1024).toString());
-    return checkRelease(readBounded("server.bin", maxArchive), pin, createPublicKey(key));
+    const result = checkRelease(readBounded("server.bin", maxArchive), pin, createPublicKey(key));
+    if (result.error) return result;
+    return require("./terminal.cjs").startCheck(result.output);
   } catch {
     return refused;
   }

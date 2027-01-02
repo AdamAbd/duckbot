@@ -4,12 +4,40 @@ The private `duckbot` package includes one server release. The package stays unp
 Use `node duckbot.cjs deploy` from the unpacked package to test the command.
 Help lists `deploy` because it can check the release without the Bridge.
 
-The command checks the release in memory before it uses any file.
-It makes no network request. It writes no file.
-A missing public key stops every check.
+The command checks the release in memory before it asks for Cloudflare access.
+A missing public key or a failed check stops the command before any network request.
 After a good check, the command shows the version and `signature is good`.
-It then shows `Installation is not available yet.` and exits with status 1.
-The terminal controls the colors and font. Account checks and installation come later.
+The command writes no files.
+
+## Check a Cloudflare account
+
+1. Open an interactive terminal. Run `node duckbot.cjs deploy` in the unpacked package.
+2. After the signature check, [create a User API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/).
+3. Select the target account. Set an expiration time within 24 hours.
+4. Select Read for Account Settings, Workers Scripts, D1, Workers KV Storage, Workers R2 Storage and Vectorize.
+5. Enter the token at the hidden prompt. Never include it in a command.
+6. If the token gives access to multiple accounts, select the account number. Check the name and ID.
+7. Review the proposed address, resources, data destinations and [billing page](https://dash.cloudflare.com/billing).
+8. Press Enter for No. Revoke the token after the check.
+
+The command keeps the token in memory. It sends only GET requests to `https://api.cloudflare.com/client/v4/`.
+It rejects redirects. It does not use a saved Cloudflare login.
+The [token check](https://developers.cloudflare.com/api/user/tokens/methods/verify/) must show an active token and an expiration time.
+A pipe or a CI job stops before the token prompt.
+
+The command shows Read access. It cannot verify permission to create resources or the exact account limits.
+It shows the visible counts and the default limits for the Free and Paid plans.
+A page or a region can contain only part of the account data.
+Check the limits for [Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/limits/),
+[KV](https://developers.cloudflare.com/kv/platform/limits/), [R2](https://developers.cloudflare.com/r2/platform/limits/),
+[Vectorize](https://developers.cloudflare.com/vectorize/platform/limits/) and [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/).
+The check stops if the proposed resources exceed the default Paid limit.
+A missing Read permission also stops the check. This includes Vectorize.
+The Worker controls access to all five Durable Object classes. The API lists their namespaces together.
+
+Each check proposes a new installation name. The Worker has one KV namespace.
+The terminal controls the colors and font. The command uses plain text in both themes.
+No answer changes the account. Even `y` shows `Installation is not available yet.` and exits with status 1.
 
 ## Owner steps
 
