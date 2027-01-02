@@ -1,5 +1,6 @@
 import type { RealtimeAdapter } from "@tanstack/ai";
 import { openaiRealtime } from "@tanstack/ai-openai";
+import type { LiveAudio } from "./platform";
 import type { ApiClient } from "./client";
 
 // The default client dispatches execute(input) without the vendor call ID. Keep that ID
@@ -7,8 +8,9 @@ import type { ApiClient } from "./client";
 export function liveAdapter(
   api: ApiClient,
   bot: string,
-  onWaiting: (waiting: boolean) => void,
+  onWaiting: (waiting: boolean, approvalId?: string) => void,
   muted: () => boolean,
+  audio?: () => LiveAudio | undefined,
 ): RealtimeAdapter {
   const seen = new Set<string>();
   const results: string[] = [];
@@ -18,7 +20,8 @@ export function liveAdapter(
     ...adapter,
     async connect(token, tools, options) {
       const startMuted = muted();
-      const connection = await adapter.connect(token, tools, startMuted ? { ...options, autoCapture: false } : options);
+      const transport = { ...options, ...(startMuted ? { autoCapture: false } : {}), nativeRTC: audio?.() };
+      const connection = await adapter.connect(token, tools, transport);
       // A new session must not act on restored words, even under a fresh tool ID.
       let mayAct = !joined;
       joined = true;
@@ -43,7 +46,7 @@ export function liveAdapter(
             while (!closed && state.result === undefined) {
               if (state.waiting && !waiting) {
                 waiting = true;
-                onWaiting(true);
+                onWaiting(true, state.approvalId);
                 connection.sendText(
                   "Say that the User must tap Approve or Deny on the screen. Wait for the tool result.",
                 );

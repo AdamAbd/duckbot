@@ -10,7 +10,7 @@ import {
 } from "expo-image-picker";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
-import { Platform as ReactNative } from "react-native";
+import { NativeModules, Platform as ReactNative } from "react-native";
 import { createPhonePush } from "./phone-push";
 import { saveFile } from "./save-file";
 import type { ServerSession } from "./server-session";
@@ -145,6 +145,12 @@ export function createMobilePlatform(server?: Pick<ServerSession, "origin" | "sc
     kind: "mobile",
     ...(ReactNative.OS === "android"
       ? {
+          ...(NativeModules?.WebRTCModule
+            ? {
+                prepareLiveCall: async (interrupt: () => void) =>
+                  (await import("./call-audio")).prepareLiveCall(interrupt),
+              }
+            : {}),
           saveData: async () => (await import("./android-input")).androidInput?.saveData?.() ?? false,
           showKeyboard: () => {
             void import("./android-input").then(({ androidInput }) => androidInput?.showKeyboard()).catch(() => {});

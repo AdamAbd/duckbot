@@ -1,3 +1,4 @@
+import { newId } from "./new-id";
 import {
   queryKeys,
   PickPermissionError,
@@ -45,12 +46,6 @@ const PERMISSION = {
   photos: "Photo access is off",
   files: "File access is off",
 } as const satisfies Record<ChatFileSource, string>;
-
-/** UUID v4. React Native and pages without HTTPS have no `crypto.randomUUID`. */
-function newFileId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replaceAll("x", () => Math.floor(Math.random() * 16).toString(16));
-}
 
 function webFile(file: File): PickedChatFile {
   return {
@@ -214,7 +209,7 @@ export function useChatFiles(
       }
       const image = source.type.startsWith("image/");
       const previewUrl = image ? (raw ? createObjectUrl(raw) : source.previewUri) : undefined;
-      uploads.add({ id: newFileId(), source, ...(raw ? { raw } : {}), ...(previewUrl ? { previewUrl } : {}) });
+      uploads.add({ id: newId(), source, ...(raw ? { raw } : {}), ...(previewUrl ? { previewUrl } : {}) });
     }
     const refused = reasons.length + extra;
     if (refused === 0) return;

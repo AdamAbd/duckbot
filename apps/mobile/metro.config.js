@@ -14,6 +14,7 @@ const SINGLETONS = new Set([
   "react-native-svg",
   "react-native-safe-area-context",
   "react-native-screens",
+  "react-native-webrtc",
   "react-native-webview",
   "expo",
   "expo-router",

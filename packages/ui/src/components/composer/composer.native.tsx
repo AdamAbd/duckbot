@@ -3,7 +3,7 @@
  * The editor is Tiptap inside an Expo DOM component (`composer-editor.dom.tsx`); if it is not ready
  * within 8 s (old WebView, blocked JS) a native `TextInput` takes its place with the same props.
  */
-import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
+import { ArrowUp, AudioLines, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
 import * as React from "react";
 import { Platform, TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
@@ -80,6 +80,7 @@ export function Composer({
   skillItems = [],
   onEditLast,
   onMic,
+  onCall,
   dictation,
   addText,
   onAdded,
@@ -397,6 +398,13 @@ export function Composer({
               </Button>
             ) : (
               <>
+                {onCall && empty && !disabled && !locked && !attachments.length ? (
+                  <View className="size-12 items-center justify-center">
+                    <Button size="icon-sm" aria-label="Start a Live Call" onPress={onCall} className="rounded-control">
+                      <Icon as={AudioLines} className="text-primary-foreground" />
+                    </Button>
+                  </View>
+                ) : null}
                 {onMic ? <DictateButton onMic={onMic} /> : null}
                 <View className="relative -m-2.5 size-12 items-center justify-center">
                   <Button

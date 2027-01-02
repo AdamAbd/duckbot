@@ -107,7 +107,15 @@ export interface SpeechPlayback {
   close(): void;
 }
 
+/** Android owns the audio route for the full call. Each reconnect gets a new peer. */
+export interface LiveAudio {
+  createPeer(): object;
+  microphone(): Promise<object>;
+  release(): void;
+}
+
 export interface Platform {
+  prepareLiveCall?: (interrupt: () => void) => Promise<LiveAudio>;
   openSpeech?: (
     audio: Blob,
     notify: (state: "playing" | "paused" | "ended" | "failed") => void,

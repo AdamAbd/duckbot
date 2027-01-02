@@ -94,10 +94,25 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 ### Live Call
 
 The User selects an OpenAI Realtime Model and voice in Settings → Models → Advanced or in the Bot Panel.
-An empty Composer in direct chat then shows a wave button on web and Desktop.
+An empty Composer in direct chat then shows a wave button on web, Desktop and Android.
+An older Android app without WebRTC hides the button.
 The first call on this device names OpenAI. `Not now` sends nothing.
 The server checks the session and Bot before it gets a five-minute token with the BYOK Key.
 The Surface uses the token for WebRTC. Duck Bot does not store the sound.
+
+Android shows the notice before each call. Only `Start` can request microphone access.
+After a refusal, `Settings` opens the system permissions for Duck Bot.
+The call fills the screen. Android Back or the down button makes the call small.
+Tap the small view to return. Both views show the Approval with the ID from the current action.
+The User must tap the card to approve. A spoken answer cannot approve the action.
+Android uses communication audio mode and requests audio focus for the call.
+The system selects the audio route. Duck Bot does not scan for Bluetooth devices.
+Duck Bot uses the Android `WAKE_LOCK` permission to keep the screen on in both call views.
+A short notification can lower the volume. It does not end the call.
+A phone call, temporary or permanent loss of audio focus, manual screen lock or background operation ends the call.
+Duck Bot releases the screen lock request when the call ends.
+Duck Bot saves the final words it received. It cannot recover speech that OpenAI did not transcribe.
+The app uses no microphone service in the background.
 
 The call replaces the Composer. The User can mute the microphone, show captions, or end the call.
 A recoverable OpenAI error leaves the call open. WebRTC has ten seconds to recover from a temporary disconnection.
@@ -120,7 +135,8 @@ Calls from earlier versions stay readable as chat text.
 
 The OpenAI adapter in TanStack AI 1.5.0 hides remote channel closure and treats server and transport errors alike.
 The Bun patch for this version reports channel closure and WebRTC failure. It identifies OpenAI error events separately.
-Remove the patch when the adapter provides these signals. Run the fake peer tests before you update the adapter.
+The patch also accepts an Android peer and microphone. WebRTC plays remote audio directly on Android.
+It releases the native stream on disconnect. Remove the patch when the adapter supports these functions. Run the fake peer tests before you update the adapter.
 
 Leaving the chat, closing the page, or signing out stops the call without a save.
 OpenAI gets the sound, tool descriptions, input schemas and redacted results. It gets no earlier chat messages.

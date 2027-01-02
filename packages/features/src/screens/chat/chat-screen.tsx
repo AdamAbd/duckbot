@@ -354,7 +354,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
   const live =
-    platform.kind !== "mobile" && slots.data && settings.data && !settings.data.paused
+    (platform.kind !== "mobile" || platform.prepareLiveCall) && slots.data && settings.data && !settings.data.paused
       ? resolveAdvancedModel(slots.data, settings.data.brain, "realtime")
       : null;
   const voice = live && voiceInUse(fixedVoices(live.model) ?? [], live.voice)?.id;
@@ -847,6 +847,15 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               name={botName}
               character={character}
               voice={voice}
+              renderApproval={(id) => {
+                const card = pendingApprovals.find(({ approval }) => approval.id === id);
+                return card
+                  ? {
+                      card: renderSegment({ kind: "approval", approval: card.approval }, id),
+                      inView: view.visibleIds.includes(card.itemId),
+                    }
+                  : null;
+              }}
               onConnected={() => setCall("active")}
               onClose={(reason) => setCall(reason ?? null)}
             />
@@ -910,12 +919,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               dictation={
                 dictation.dictation ??
                 (call === "blocked"
-                  ? blockedMicrophone(platform.openMicrophoneSettings, false, closeCall, startCall)
-                  : call === "failed" || call === "ended"
+                  ? blockedMicrophone(platform.openMicrophoneSettings, platform.kind === "mobile", closeCall, startCall)
+                  : call === "failed" || call === "ended" || call === "interrupted"
                     ? {
                         state: "line",
                         icon: "alert",
-                        text: call === "ended" ? "The call ended." : "Can’t start the call.",
+                        text:
+                          call === "interrupted"
+                            ? "The call stopped when the app or audio changed."
+                            : call === "ended"
+                              ? "The call ended."
+                              : "Can’t start the call.",
                         onCancel: closeCall,
                       }
                     : undefined)
