@@ -659,7 +659,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: Mail,
     pages: [
       { Page: EmailSection, narrowTitle: "below", reads: ["add"] },
-      { Page: EmailSection, narrowTitle: "below", when: { view: "setup" }, title: "Set up email" },
+      { Page: EmailSection, narrowTitle: "below", when: { show: "setup" }, title: "Set up email" },
     ],
     settings: [
       { label: "Email service", words: ["Resend", "Cloudflare Email", "Bot address", "domain"] },

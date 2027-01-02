@@ -16,7 +16,7 @@ export function EmailSection({ open, params }: SettingsPageProps) {
   const email = useEmailSettings();
   const update = useUpdateEmailSettings();
   const adding = params["add"] === "sender";
-  const setup = params["view"] === "setup";
+  const setup = params["show"] === "setup";
   const [removing, setRemoving] = useState<string | null>(null);
   if (failedToLoad(email)) return <LoadFailure subject="your email settings" onRetry={() => email.refetch()} />;
   if (!email.data) return <LoadingRows />;
@@ -39,7 +39,7 @@ export function EmailSection({ open, params }: SettingsPageProps) {
       reload={async () => {
         const next = await email.refetch();
         const state = next.data?.connection?.status;
-        open(state === "waiting" || state === "failed" ? { view: "setup" } : {}, { replace: true });
+        open(state === "waiting" || state === "failed" ? { show: "setup" } : {}, { replace: true });
       }}
     />
   );
@@ -56,7 +56,7 @@ export function EmailSection({ open, params }: SettingsPageProps) {
                 data.connection?.status === "failed"
                   ? "Verification failed. Check the records and try again."
                   : data.connection?.domain,
-              onSelect: () => open({ view: "setup" }),
+              onSelect: () => open({ show: "setup" }),
               chevron: true,
             },
           ]}
