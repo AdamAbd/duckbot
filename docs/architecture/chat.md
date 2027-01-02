@@ -121,6 +121,7 @@ Only a card answer can approve the saved input. Speech cannot approve it.
 End requests Stop for active work and closes a waiting Approval. Stop cannot undo an action that already ran.
 A failed connection can prevent delivery of Stop. An unanswered Approval then expires.
 The Bot does not retry a refusal, cancellation or failure.
+A chat message from another Surface during an action waits. The chat Model answers it after the action ends.
 Use chat for `request_secret`. Its masked form needs a separate answer.
 Use chat for `coding_agent`, `terminal`, `run_skill_script`, `delegate_task` and `make_pictures`.
 These tools can take a long time or start separate Runs.
