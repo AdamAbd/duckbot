@@ -188,3 +188,36 @@ it("upgrades a sending connection and deletes only the registered hook", async (
   expect(calls).toContain("PATCH /domains/domain");
   expect(calls.filter((c) => c.includes("/webhooks"))).toEqual(["POST /webhooks", "DELETE /webhooks/mine"]);
 });
+
+it("backs up the Resend key and signing Secret as Vault envelopes", async () => {
+  const { fakeDoStorage } = await import("../../testing/do-sqlite");
+  const { backupPage, pause } = await import("../../account/backup");
+  const { importMasterKey, DEV_VAULT_MASTER_KEY, openSecret, sealSecret, secretAad } =
+    await import("../../permissions/vault-crypto");
+  const { fakeResend } = await import("./fake-resend");
+  const storage = fakeDoStorage();
+  const master = await importMasterKey(DEV_VAULT_MASTER_KEY);
+  const aad = (id: string) => secretAad("alice", id, "resend");
+  const service = new ResendConnection({
+    origin: "https://app.example.org",
+    read: async () => storage.kv.get<StoredEmail>("email:resend"),
+    write: async (state) => storage.kv.put("email:resend", state),
+    clear: async () => {},
+    claim: async () => true,
+    schedule: async () => {},
+    seal: (value, id) => sealSecret(master, JSON.stringify(value), aad(id)),
+    open: async (value, id) => JSON.parse(await openSecret(master, value, aad(id))) as string,
+    transport: fakeResend(),
+  });
+  await service.change({ action: "connect", domain: "mail.example.com", key: "re_verified" });
+  pause(storage as never, { id: "backup", until: Date.now() + 90000 }, null);
+  const page = await backupPage(storage as never, "backup");
+  expect(JSON.stringify(page)).not.toMatch(/whsec_|re_verified/);
+  const record = page.tables.find((t) => t.name === "@kv")?.rows.find((r) => r["key"] === "email:resend")?.[
+    "value"
+  ] as StoredEmail;
+  expect(await openSecret(master, record.sealed!, aad(record.id))).toBe(JSON.stringify("re_verified"));
+  expect(await openSecret(master, record.hook!.secret, aad(record.hook!.token))).toBe(
+    JSON.stringify("whsec_ZXhhbXBsZQ=="),
+  );
+});
