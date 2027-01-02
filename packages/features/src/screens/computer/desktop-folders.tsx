@@ -199,6 +199,7 @@ export function RemoteFolders({
         <ActionDialog
           open
           danger
+          wide
           onOpenChange={(open) => {
             if (!open) close();
           }}

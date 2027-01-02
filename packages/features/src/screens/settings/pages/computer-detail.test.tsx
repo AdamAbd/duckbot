@@ -128,7 +128,7 @@ it.each(["web", "mobile"] as const)("confirms removal of an unused offline folde
   expect(screen.queryByLabelText("~/site options")).toBeNull();
   fireEvent.click(await screen.findByLabelText("~/Documents/Reports options"));
   fireEvent.click(await screen.findByText("Remove folder"));
-  const dialog = within(await screen.findByRole("dialog", { name: "Remove this folder?" }));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Remove this folder?" }));
   expect(desktopFolder).not.toHaveBeenCalled();
   fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
   await waitFor(() =>

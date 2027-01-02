@@ -23,7 +23,7 @@ async function capture(surface: SurfaceDriver, name: string) {
       file + ".json",
       JSON.stringify(
         await surface.js(
-          `[...document.querySelectorAll('[role=dialog],h2,button')].filter(e=>e.offsetWidth).map(e=>{const s=getComputedStyle(e);return [e.textContent.slice(0,40),e.getBoundingClientRect().toJSON(),s.fontSize,s.fontWeight,s.color,s.padding,s.borderRadius,s.gap]})`,
+          `[...document.querySelectorAll('[role=dialog],[role=alertdialog],h2,button')].filter(e=>e.offsetWidth).map(e=>{const s=getComputedStyle(e);return [e.textContent.slice(0,40),e.getBoundingClientRect().toJSON(),s.fontSize,s.fontWeight,s.color,s.padding,s.borderRadius,s.gap]})`,
         ),
       ),
     );
@@ -69,7 +69,7 @@ it.each(out ? [1440, 390] : [1440])(
       await until(surface, 'document.body.innerText.includes("Remove this folder?")');
       await capture(surface, "remove-" + width);
       await surface.js(
-        `([...document.querySelectorAll('[role=dialog] button')].find(b=>b.innerText.trim()==="Remove").click(),true)`,
+        `([...document.querySelectorAll('[role=alertdialog] button')].find(b=>b.innerText.trim()==="Remove").click(),true)`,
       );
       await poll(async () => (await api.getComputers()).desktops[0]?.folders.length === 0);
       expect(daemon.folders).toHaveLength(1);
