@@ -44,6 +44,7 @@ function accountLabel(account, token) {
 const incomplete = new Error();
 async function readList(requestPage, buckets = false) {
   const rows = [];
+  const seen = new Set();
   let pages = 1;
   let total;
   for (let page = 1; page <= pages; page++) {
@@ -81,7 +82,12 @@ async function readList(requestPage, buckets = false) {
       (total === undefined && info.total_pages === undefined && items.length >= info.per_page)
     )
       throw incomplete;
-    for (const item of items) rows.push(item);
+    for (const item of items) {
+      const identity = item?.id ?? item?.uuid ?? item?.name;
+      if (typeof identity !== "string" || seen.has(identity)) throw incomplete;
+      seen.add(identity);
+      rows.push(item);
+    }
   }
   if (total !== undefined && rows.length !== total) throw incomplete;
   return rows;
@@ -156,7 +162,7 @@ async function checkAccount({ ask, write, request, home }) {
     }
     const conflict = checkAccountId(record, target);
     if (conflict) return stop(conflict.replaceAll(token, "[hidden]"));
-    if (!record) write("  No local record. For an existing server, restore its record from backup.\n");
+
     const name = record?.installationId ?? "duckbot-" + randomBytes(6).toString("hex");
     const worker = name + "-web";
     write("\n  Account     " + target.label + " (Cloudflare)\n");
@@ -170,11 +176,10 @@ async function checkAccount({ ask, write, request, home }) {
       subdomain.includes(token)
     )
       return stop("Check the workers.dev subdomain for this account.");
-    else write("  Address     https://" + worker + "." + subdomain + ".workers.dev\n");
 
     const full = [];
     const inventory = {};
-    write("\n  Read access and limits (visible count, Free / Paid defaults)\n");
+    const limits = ["\n  Read access and limits (visible count, Free / Paid defaults)\n"];
     for (const resource of resources) {
       const items = await readList(
         (page) => get(base + resource.path + (page === 1 ? "" : "?page=" + page)),
@@ -186,7 +191,7 @@ async function checkAccount({ ask, write, request, home }) {
       }
       inventory[resource.key] = items;
       const count = items.length;
-      write(
+      limits.push(
         "  " + resource.permission + " Read: " + count + " visible, " + resource.free + " / " + resource.paid + "\n",
       );
       const saved =
@@ -199,10 +204,13 @@ async function checkAccount({ ask, write, request, home }) {
       for (const permission of missing) write("  Missing permission: " + permission + "\n");
       return stop("Add the missing Read permissions to your token.");
     }
-    if (full.length) return stop("Default limit reached for " + full.join(", ") + ". Check your plan.");
 
     const mismatch = checkResources(record, name, inventory);
     if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
+    if (!record) write("  No local record. For an existing server, restore its record from backup.\n");
+    write("  Address     https://" + worker + "." + subdomain + ".workers.dev\n");
+    write(limits.join(""));
+    if (full.length) return stop("Default limit reached for " + full.join(", ") + ". Check your plan.");
     write(`
   Write permissions and actual account limits are unverified.
   Check your plan before installation. Cloudflare selects placement.

@@ -2,15 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installations } from "./installation.cjs";
-import { beforeEach, afterEach } from "vite-plus/test";
+import { beforeEach, afterEach, expect, it } from "vite-plus/test";
+import { PassThrough } from "node:stream";
+import { startCheck } from "./terminal.cjs";
+
 let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "duckbot-check-"));
 });
 afterEach(() => rmSync(home, { recursive: true }));
-import { expect, it } from "vite-plus/test";
-import { PassThrough } from "node:stream";
-import { startCheck } from "./terminal.cjs";
 
 const token = "synthetic-authorization";
 const account = { id: "a".repeat(32), name: "Alex" };
@@ -159,7 +159,11 @@ it.each([
   ["/user/tokens/verify", 400, "expired or invalid"],
   ["/d1/database", 400, "Check your connection"],
   ["/workers/scripts", 429, "limit reached"],
-  ["/workers/durable_objects/namespaces", Array(496).fill({}), "Default limit reached"],
+  [
+    "/workers/durable_objects/namespaces",
+    Array.from({ length: 496 }, (_, i) => ({ script: "other-" + i, class: "Other", id: String(i) })),
+    "Default limit reached",
+  ],
   ["/user/tokens/verify", { status: "active" }, "within 24 hours"],
   ["/user/tokens/verify", { status: "active", expires_on: "2050-01-01T00:00:00Z" }, "within 24 hours"],
   ["/workers/subdomain", { subdomain: "invalid\nname" }, "workers.dev"],
@@ -285,7 +289,8 @@ it("requires recovery for a lost record on a later page", async () => {
     }),
     "/d1/database?page=2": [{ name: "duckbot" }],
   }).run();
-  expect(output).toMatch(/duckbot.*Restore/s);
+  expect(output).toMatch(/Found duckbot.*Restore/s);
+  expect(output).not.toContain(".workers.dev");
   expect(output).not.toContain("Install to");
 });
 
@@ -323,4 +328,21 @@ it("refuses truncated results and repeated pages", async () => {
     expect(output).toContain("incomplete");
     expect(output).not.toContain("Install to");
   }
+});
+
+it("names the conflicting resource even when the account is full", async () => {
+  installations(home).create(input);
+  const workers = Array.from({ length: 499 }, (_, i) => ({ id: "other-" + i }));
+  workers.push({ id: installationId + "-web" });
+  const output = await fake([token], { "/workers/scripts": workers }).run();
+  expect(output).toContain("Cannot verify " + installationId + "-web");
+  expect(output).not.toContain("Install to");
+});
+
+it("refuses a repeated page even if the provider omits its page number", async () => {
+  const response = () =>
+    Response.json({ success: true, result: [{ name: "unrelated" }], result_info: { total_pages: 2 } });
+  const output = await fake([token], { "/d1/database": response(), "/d1/database?page=2": response() }).run();
+  expect(output).toContain("incomplete");
+  expect(output).not.toContain("Install to");
 });
