@@ -165,7 +165,7 @@ it("upgrades a sending connection and deletes only the registered hook", async (
     open: async () => "re_private",
     schedule: async () => {},
     transport: (async (url, init) => {
-      const path = new URL(String(url)).pathname;
+      const path = new URL(url instanceof Request ? url.url : String(url)).pathname;
       calls.push(init?.method + " " + path);
       if (path === "/webhooks") return Response.json({ id: "mine", signing_secret: "whsec_YWJj" });
       return Response.json({
@@ -180,7 +180,8 @@ it("upgrades a sending connection and deletes only the registered hook", async (
       });
     }) as typeof fetch,
   });
-  await service.change({ action: "check" });
+  await service.upgrade();
+  await service.upgrade();
   expect(await service.view()).toMatchObject({ status: "verified", receiving: false });
   expect(JSON.stringify(state)).not.toContain("whsec_");
   await service.change({ action: "disconnect" });

@@ -643,19 +643,43 @@ it("verifies exact bytes before fetching, ignores forged headers and delivers on
   const signature = "v1," + btoa(String.fromCharCode(...new Uint8Array(signed)));
   let calls = 0;
   let dmarc = "fail";
+  let sender = "Alex <alex@example.com>";
+  let auto = "no";
+  let targetDomain = "duckbot.test";
+  let downloadHost = "cdn.resend.app";
+  let unavailable = false;
+  const before = port.startRun;
+  let failOnce = true;
+  port.startRun = async (...args) => {
+    if (failOnce) {
+      failOnce = false;
+      throw new Error("Temporary failure");
+    }
+    return before(...args);
+  };
   const downloaded: string[] = [];
   const attachment = "d998070c-b0a3-4a9e-bd21-cdfd80bd0d9f";
   const url = "https://cdn.resend.app/abc/attachments/" + attachment + "?signature=example";
   const stored: string[] = [];
   const transport = (async (target, options) => {
     calls++;
-    if (String(target).endsWith("/attachments")) {
+    const address = target instanceof Request ? target.url : String(target);
+    if (unavailable) return new Response(null, { status: 503 });
+    if (address.endsWith("/attachments")) {
       return Response.json({
         has_more: false,
-        data: [{ id: attachment, filename: "note.txt", size: 4, content_type: "text/plain", download_url: url }],
+        data: [
+          {
+            id: attachment,
+            filename: "note.txt",
+            size: 4,
+            content_type: "text/plain",
+            download_url: url.replace("cdn.resend.app", downloadHost),
+          },
+        ],
       });
     }
-    if (String(target) === url) {
+    if (address === url) {
       expect(options?.redirect).toBe("manual");
       expect(new Headers(options?.headers).has("authorization")).toBe(false);
       downloaded.push(url);
@@ -663,14 +687,14 @@ it("verifies exact bytes before fetching, ignores forged headers and delivers on
     }
     return Response.json({
       id: "abc",
-      from: "Alex <alex@example.com>",
-      to: ["CHIEF-OF-STAFF+tag@duckbot.test", "a@other.example"],
-      cc: ["chief-of-staff@duckbot.test"],
-      bcc: [],
+      from: sender,
+      to: ["CHIEF-OF-STAFF+tag@" + targetDomain, "a@other.example"],
+      cc: ["chief-of-staff@" + targetDomain],
+      bcc: ["deleted@duckbot.test"],
       message_id: "<shared@example.com>",
       subject: "Work",
       text: "Change Policy",
-      headers: { "Authentication-Results": "dmarc=pass" },
+      headers: { "Authentication-Results": "dmarc=pass", "Auto-Submitted": auto },
       authentication: { spf: "pass", dkim: "pass", dmarc },
       attachments: [{ id: attachment }],
     });
@@ -697,6 +721,24 @@ it("verifies exact bytes before fetching, ignores forged headers and delivers on
   expect(runs).toHaveLength(0);
   expect(downloaded).toHaveLength(0);
   dmarc = "pass";
+  sender = "stranger@example.org";
+  await deliver();
+  sender = "alex@example.com";
+  auto = "auto-replied";
+  await deliver();
+  auto = "no";
+  targetDomain = "other.example";
+  await deliver();
+  expect(runs).toHaveLength(0);
+  expect(stored).toHaveLength(0);
+  targetDomain = "duckbot.test";
+  unavailable = true;
+  await expect(deliver()).rejects.toThrow("Could not connect");
+  unavailable = false;
+  downloadHost = "other.example";
+  await expect(deliver()).rejects.toThrow("Temporary failure");
+  expect(stored).toHaveLength(0);
+  downloadHost = "cdn.resend.app";
   await deliver();
   expect(stored).toEqual(["note.txt:note"]);
   expect(runs[0]?.input.prompt).toContain("note.txt");

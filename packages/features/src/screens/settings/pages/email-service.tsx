@@ -202,7 +202,12 @@ export function EmailService({
       legend={legend}
       items={rows.map((r, i) => ({
         id: r.type + r.name + i,
-        media: <Icon as={r.status === "verified" ? CircleCheck : Clock} />,
+        media:
+          r.status === "verified" ? (
+            <Icon as={CircleCheck} className="size-4 text-status-success-text" />
+          ) : (
+            <Icon as={Clock} className="size-4 text-muted-foreground" />
+          ),
         title: r.name,
         description: (
           <Text as="span" className="break-all whitespace-pre-line text-sm text-muted-foreground">

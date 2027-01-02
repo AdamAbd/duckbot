@@ -1121,6 +1121,16 @@ describe("One presenter for chat and Desk (#55)", () => {
     ]);
   });
 
+  it("identifies the Bot address in an email Approval", () => {
+    expect(
+      approvalDescription("Chief", {
+        actionClass: "send",
+        toolName: "send_email",
+        input: { from: "chief@mail.example.com" },
+      }),
+    ).toBe("Chief wants to send this from its email address.");
+  });
+
   it("keeps the other values of an email", () => {
     const input = { to: "a@b.c", subject: "Hi", body: "Text", cc: "d@e.f" };
     expect(emailPreview({ actionClass: "send", toolName: "send_email", input })).toMatchObject({
