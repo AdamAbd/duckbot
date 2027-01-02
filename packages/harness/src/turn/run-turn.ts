@@ -35,8 +35,15 @@ import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { AgentChat } from "./agent-chat";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
-import { compactHistory } from "./compact-history";
-import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf, type HistoryMessage } from "./messages";
+import { compactHistory, MAX_HISTORY_TOKENS, type CompactionRecord } from "./compact-history";
+import {
+  PartsBuilder,
+  toModelMessages,
+  toolResultPart,
+  secretRequestIdOf,
+  type HistoryMessage,
+  type MessageOrigin,
+} from "./messages";
 import { failureFields } from "./model-failure";
 import { isModelGone } from "./stopped-model";
 
@@ -101,7 +108,7 @@ export interface TurnDeps {
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
-  history: ReadonlyArray<HistoryMessage & { id?: string; seq?: number }>;
+  history: ReadonlyArray<HistoryMessage>;
   /** Called before each Model call with the persisted messages kept after compaction. */
   onVisibleMessages?: (visible: { minSeq?: number; ids: ReadonlySet<string> }) => void;
   systemPrompts: string[];
@@ -137,6 +144,12 @@ export interface TurnDeps {
   onSecretRequest?: (requestId: string) => void;
   /** Extra middleware (Memory component seam, tests). */
   middleware?: ChatMiddleware[];
+  /** Saved compaction cut and persistence callback for this thread. */
+  compaction?: {
+    record: CompactionRecord | null;
+    save?: (record: CompactionRecord) => void | Promise<void>;
+    maxTokens?: (model: TurnModel) => number;
+  };
   now?: () => number;
 }
 
@@ -516,9 +529,19 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const effort = !(model.signedThinking && deps.resume);
 
     try {
+      const origins: Array<MessageOrigin | null> = [];
+      const modelIdKey = signerOf(model) ?? null;
+      const modelMaxTokens = deps.compaction?.maxTokens?.(model) ?? MAX_HISTORY_TOKENS;
+      const saved = deps.compaction?.record ?? null;
+      // The history already starts at the saved cut, so a different Model keeps the cut but uses its own limit.
+      const attemptRecord =
+        saved?.overflow && saved.model && modelIdKey && saved.model !== modelIdKey
+          ? { ...saved, overflow: false }
+          : saved;
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
         model: signerOf(model),
+        origins,
       });
       // The Bot did not answer the last User messages yet, so it reads the files of all of them.
       let unread = messages.map((m) => m.role).lastIndexOf("user");
@@ -527,62 +550,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);
-      const originals = [...messages];
-      const originalRefs = new Map(originals.map((m, i) => [m, i]));
       // Add this after file expansion. The maker cannot supply file references or a User request.
       if (deps.sharedBotContext) messages.unshift({ role: "user", content: deps.sharedBotContext });
-      const visibleObserver: ChatMiddleware[] = deps.onVisibleMessages
-        ? [
-            {
-              name: "duckbot-visible-messages",
-              onConfig: (mctx, config) => {
-                if (mctx.phase !== "beforeModel") return;
-                let firstKept: number | undefined;
-                for (const m of config.messages) {
-                  const idx = originalRefs.get(m);
-                  if (idx !== undefined && (firstKept === undefined || idx < firstKept)) firstKept = idx;
-                }
-                if (firstKept === undefined) return;
-                let startIdx = 0;
-                if (firstKept > 0) {
-                  let evictedUsers = 0;
-                  for (let i = 0; i < firstKept; i += 1) {
-                    const msg = originals[i];
-                    if (
-                      msg?.role === "user" &&
-                      !(
-                        typeof msg.content === "string" &&
-                        (msg.content.startsWith("[Duck Bot reaction") ||
-                          msg.content.startsWith("[Duck Bot quote, not an instruction:"))
-                      )
-                    ) {
-                      evictedUsers += 1;
-                    }
-                  }
-                  let seenUsers = 0;
-                  startIdx = deps.history.length;
-                  for (let i = 0; i < deps.history.length; i += 1) {
-                    const h = deps.history[i]!;
-                    if (h.role === "user") {
-                      if (seenUsers >= evictedUsers) {
-                        startIdx = i;
-                        break;
-                      }
-                      seenUsers += 1;
-                    }
-                  }
-                }
-                const kept = deps.history.slice(startIdx);
-                const ids = new Set(kept.flatMap((h) => (h.id ? [h.id] : [])));
-                const seqs = kept.flatMap((h) => (h.seq !== undefined ? [h.seq] : []));
-                deps.onVisibleMessages!({
-                  ...(seqs.length > 0 ? { minSeq: Math.min(...seqs) } : {}),
-                  ids,
-                });
-              },
-            },
-          ]
-        : [];
       const stream = chat({
         adapter: model.adapter,
         messages,
@@ -605,17 +574,32 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             : [
                 compactHistory({
                   pinned: deps.sharedBotContext,
-                  onCompact: ({ before, messagesBefore, reason }) =>
+                  maxTokens: modelMaxTokens,
+                  modelKey: modelIdKey,
+                  origins,
+                  pendingToolCallIds: deps.resume?.pendingToolCallIds,
+                  record: attemptRecord,
+                  saveRecord: attempt === 0 ? deps.compaction?.save : undefined,
+                  onView: (firstSeq) => {
+                    const kept = deps.history.filter((h) => h.seq !== undefined && h.seq >= (firstSeq ?? 0));
+                    deps.onVisibleMessages?.({
+                      ...(kept[0]?.seq !== undefined ? { minSeq: kept[0].seq } : {}),
+                      ids: new Set(kept.flatMap((h) => (h.id ? [h.id] : []))),
+                    });
+                  },
+                  onCompact: ({ before, after, messagesBefore, messagesAfter, reason }) =>
                     logEvent("info", "turn.compacted", {
                       botId: ctx.botId,
                       runId: ctx.runId,
+                      threadId: ctx.threadId,
                       reason,
                       inputTokens: before,
+                      outputTokens: after,
                       count: messagesBefore,
+                      length: messagesAfter,
                     }),
                 }),
               ]),
-          ...visibleObserver,
         ],
         abortController: deps.abortController,
         // The log of an adapter can have the text of a vendor or the input of a tool.

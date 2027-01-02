@@ -191,6 +191,7 @@ import {
 } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
+import { parseCompactionRecord, type CompactionRecord } from "../turn/compact-history";
 import { canSearchChat, ChatSearchStore, chatSearchTools } from "../turn/chat-search";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import {
@@ -1373,16 +1374,41 @@ export class BotAgent extends Agent<HarnessEnv> {
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
+    const emailCtx = emailContext(surface);
+    const resumedRunId = input.resume && background ? input.parentRunId : undefined;
+    const primaryModel = models[0];
+    const primaryModelKey = primaryModel?.modelId
+      ? modelKey({ vendor: primaryModel.vendor, model: primaryModel.modelId })
+      : null;
+    // Only Runs over the full thread history (not Heartbeats, Email Runs, or resumed background Runs)
+    // can read the saved compaction record. Routines and Triggers read-only so they never spoil chat.
+    const canReadCompaction = !isHeartbeat && !emailCtx && !resumedRunId;
+    const canWriteCompaction =
+      canReadCompaction &&
+      (!background || surface?.kind === "group" || surface?.kind === "channel" || surface?.kind === "delegation");
+    let compactionRecord = canReadCompaction ? this.loadCompactionRecord(active.threadId, primaryModelKey) : null;
     // Context isolation: Heartbeats run with only system prompt, Memory, and the Heartbeat prompt.
-    const history: ReturnType<BotAgent["history"]> =
+    let history: ReturnType<BotAgent["history"]> =
       isHeartbeat && !input.resume
         ? []
         : this.history(
             active.threadId,
-            input.resume && background ? input.parentRunId : undefined,
-            emailContext(surface),
+            resumedRunId,
+            emailCtx,
             active.runId,
+            compactionRecord?.firstKeptSeq ?? undefined,
           );
+    if (compactionRecord?.firstKeptSeq !== null && input.resume?.pendingToolCallIds.size) {
+      const present = new Set<string>();
+      for (const m of history) {
+        for (const p of m.parts) if (p.type === "tool-call") present.add(p.id);
+      }
+      const missingPending = [...input.resume.pendingToolCallIds].some((id) => !present.has(id));
+      if (missingPending) {
+        compactionRecord = null;
+        history = this.history(active.threadId, resumedRunId, emailCtx, active.runId);
+      }
+    }
     const systemPrompts = [chiefOfStaffSystemPrompt(settings.copy ? "a shared Bot" : this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
     if (direct || surface?.kind === "group" || surface?.kind === "channel")
@@ -1553,6 +1579,16 @@ export class BotAgent extends Agent<HarnessEnv> {
           else this.saveReply(active, id, parts);
         },
         recordUsage: (u) => this.recordUsage(timezone, u.vendor, u.inputTokens, u.outputTokens),
+        ...(canReadCompaction
+          ? {
+              compaction: {
+                record: compactionRecord,
+                ...(canWriteCompaction
+                  ? { save: (record: CompactionRecord) => this.saveCompactionRecord(active.threadId, record) }
+                  : {}),
+              },
+            }
+          : {}),
       },
     );
     if (result.failureCode) active.failureCode = result.failureCode;
@@ -2617,6 +2653,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.reactions.delete(id);
       this.db.delete(schema.messages).where(eq(schema.messages.id, id)).run();
     }
+    this.invalidateCompactionFrom(threadId, seq + 1);
     void this.conversationChanged();
     return { messageIds: later.map((m) => m.id), runIds };
   }
@@ -2672,6 +2709,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .set({ parts: [userText(text, quote)] })
       .where(eq(schema.messages.id, messageId))
       .run();
+    this.invalidateCompactionFrom(threadId, lastUser.seq);
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
     this.broadcastMessage(threadId, messageId, previous, removed);
     return true;
@@ -3315,17 +3353,75 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { id };
   }
 
+  private compactionKey(threadId: string): string {
+    return `compaction:${threadId}`;
+  }
+
+  private loadCompactionRecord(threadId: string, activeModelKey: string | null): CompactionRecord | null {
+    const row = this.db
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, this.compactionKey(threadId)))
+      .get();
+    const record = parseCompactionRecord(row?.value);
+    if (!record) return null;
+    if (record.overflow && record.model && activeModelKey && record.model !== activeModelKey) return null;
+
+    const validBoundary = (id: string | null, seq: number | null): boolean => {
+      if (id === null || seq === null) return true;
+      const msg = this.db
+        .select({ threadId: schema.messages.threadId, seq: schema.messages.seq, delivery: schema.messages.delivery })
+        .from(schema.messages)
+        .where(eq(schema.messages.id, id))
+        .get();
+      return msg !== undefined && msg.threadId === threadId && msg.seq === seq && msg.delivery === "sent";
+    };
+
+    if (!validBoundary(record.firstKeptMessageId, record.firstKeptSeq)) return null;
+    if (!validBoundary(record.clearedThroughMessageId, record.clearedThroughSeq)) return null;
+    return record;
+  }
+
+  private saveCompactionRecord(threadId: string, record: CompactionRecord): void {
+    this.db
+      .insert(schema.settings)
+      .values({ key: this.compactionKey(threadId), value: record, updatedAt: Date.now() })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value: record, updatedAt: Date.now() } })
+      .run();
+  }
+
+  private invalidateCompactionFrom(threadId: string, seq: number): void {
+    const row = this.db
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(eq(schema.settings.key, this.compactionKey(threadId)))
+      .get();
+    const record = parseCompactionRecord(row?.value);
+    if (!record) return;
+    if (
+      (record.firstKeptSeq !== null && record.firstKeptSeq >= seq) ||
+      (record.clearedThroughSeq !== null && record.clearedThroughSeq >= seq)
+    ) {
+      this.db
+        .delete(schema.settings)
+        .where(eq(schema.settings.key, this.compactionKey(threadId)))
+        .run();
+    }
+  }
+
   /**
    * History for the Model: only messages the Bot has read (`sent`). `resumedRunId`: stop at the
    * message of this run, so a late Approval continues from where it asked. `context` of an
    * email Run: only the messages of its own emails, because the sender does not have to be the User.
+   * `sinceSeq`: skip messages already evicted by a valid compaction record.
    */
   private history(
     threadId: string,
     resumedRunId?: string,
     context: string | null = null,
     activeRunId?: string,
-  ): Array<HistoryMessage & { id?: string; seq?: number }> {
+    sinceSeq?: number,
+  ): Array<HistoryMessage> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })
@@ -3361,13 +3457,14 @@ export class BotAgent extends Agent<HarnessEnv> {
         and(
           eq(schema.messages.threadId, threadId),
           eq(schema.messages.delivery, "sent"),
+          sinceSeq !== undefined ? gte(schema.messages.seq, sinceSeq) : undefined,
           asked ? lte(schema.messages.seq, asked.seq) : undefined,
         ),
       )
       .orderBy(asc(schema.messages.seq))
       .all()
       .filter((r) => !context || context === threadId || isOwn(r.runId));
-    const omitToolsFor = this.finishedHeartbeatRunIds(threadId, activeRunId);
+    const omitToolsFor = this.finishedHeartbeatRunIds(threadId, activeRunId, sinceSeq);
     const rows = rawRows.map((r) => {
       const parts = r.parts as MessagePart[];
       const omitTools = r.role === "assistant" && r.runId !== null && omitToolsFor.has(r.runId);
@@ -3397,7 +3494,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    * requests. An active Heartbeat, or one that waits for an Approval or a Secret, keeps them.
    * One join finds them, because a query in a Durable Object has at most 100 bindings.
    */
-  private finishedHeartbeatRunIds(threadId: string, activeRunId?: string): Set<string> {
+  private finishedHeartbeatRunIds(threadId: string, activeRunId?: string, sinceSeq?: number): Set<string> {
     const { messages, turns, runs } = schema;
     const heartbeats = this.db
       .select({ runId: messages.runId, parts: messages.parts, status: turns.status })
@@ -3408,6 +3505,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         and(
           eq(messages.threadId, threadId),
           eq(messages.role, "assistant"),
+          sinceSeq !== undefined ? gte(messages.seq, sinceSeq) : undefined,
           sql`coalesce(${turns.origin}, ${runs.origin}) = 'heartbeat'`,
         ),
       )
