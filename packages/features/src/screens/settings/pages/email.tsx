@@ -4,7 +4,7 @@ import { useBots, useEmailSettings, useUpdateEmailSettings } from "@duckbot/data
 import { EmailAddressText } from "@duckbot/domain";
 import { Box, Button, ListSection, Text, toast } from "@duckbot/ui";
 import type { SettingsPageProps } from "../settings-tab";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LoadFailure } from "../../desk/load-failure";
 import { CopyEmail, EmailService } from "./email-service";
 import { Plus, Mail } from "lucide-react";
@@ -18,6 +18,10 @@ export function EmailSection({ open, params }: SettingsPageProps) {
   const update = useUpdateEmailSettings();
   const adding = params["add"] === "sender";
   const setup = params["show"] === "setup";
+  const verified = email.data?.connection?.status === "verified";
+  useEffect(() => {
+    if (setup && verified) open({}, { replace: true });
+  }, [open, setup, verified]);
   const [removing, setRemoving] = useState<string | null>(null);
   if (failedToLoad(email)) return <LoadFailure subject="your email settings" onRetry={() => email.refetch()} />;
   if (!email.data)

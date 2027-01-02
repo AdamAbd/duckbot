@@ -42,6 +42,8 @@ export function tableNames(db: DatabaseSync): string[] {
 
 export function fakeDoStorage(db = new DatabaseSync(":memory:")) {
   const exec = (query: string, ...bindings: unknown[]) => {
+    // Durable Objects refuse more, but `node:sqlite` does not.
+    if (bindings.length > 100) throw new Error("too many SQL variables");
     const stmt = db.prepare(query);
     const params = bindings.map((b) => (typeof b === "boolean" ? (b ? 1 : 0) : b)) as SQLInputValue[];
     const columns = stmt.columns().map((c) => c.name);

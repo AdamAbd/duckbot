@@ -6,7 +6,6 @@ import {
   providerModelId,
   providerOf,
   type ActionClass,
-  type ChatMessage,
   type MessagePart,
   type ModelVendor,
   type CodingAgent,
@@ -37,7 +36,7 @@ import { AgentChat } from "./agent-chat";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { compactHistory } from "./compact-history";
-import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
+import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf, type HistoryMessage } from "./messages";
 import { failureFields } from "./model-failure";
 import { isModelGone } from "./stopped-model";
 
@@ -102,7 +101,7 @@ export interface TurnDeps {
   /** The Main Model or Background Model runs first. The Backup Model can take over before output starts. */
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
-  history: ReadonlyArray<Pick<ChatMessage, "role" | "parts" | "reactions">>;
+  history: ReadonlyArray<HistoryMessage>;
   systemPrompts: string[];
   sharedBotContext?: string;
   skillGuard?: { check: () => Promise<string | null> };

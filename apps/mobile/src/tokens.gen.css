@@ -60,6 +60,7 @@
       --color-sidebar-primary: #1a1a19;
       --color-sidebar-primary-foreground: #ffffff;
       --color-sidebar-ring: #1c1c1c;
+      --color-status-success-text: #31cf76;
       --color-subtle: #f6f6f4;
       --color-switch-thumb: #ffffff;
       --color-tint-blue: #dde9f8;
@@ -144,6 +145,7 @@
       --color-sidebar-primary: #deded9;
       --color-sidebar-primary-foreground: #1a1a19;
       --color-sidebar-ring: #a1a1a1;
+      --color-status-success-text: #31cf76;
       --color-subtle: #232322;
       --color-switch-thumb: #1a1a19;
       --color-tint-blue: #1c2d42;

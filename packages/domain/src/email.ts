@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Id, Timestamp } from "./ids";
 
 /**
- * Incoming email uses the operator domain until M47-3.
+ * Incoming email also uses the operator domain until M47-8.
  * Resend sends from the Bot slug on the verified User domain (ADR 0016).
  * Each send needs an Approval.
  */
@@ -66,7 +66,11 @@ export const EmailRecord = z.object({
   priority: z.number().nullable().optional(),
   status: z.string(),
 });
+export function receiveRecord(record: z.infer<typeof EmailRecord>) {
+  return record.type === "MX" && record.record.toLowerCase() !== "spf";
+}
 export const EmailConnection = z.object({
+  receiving: z.boolean().optional(),
   domain: z.string(),
   status: z.enum(["waiting", "verified", "failed", "disconnected"]),
   records: z.array(EmailRecord),
