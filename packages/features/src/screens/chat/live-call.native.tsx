@@ -60,7 +60,7 @@ export function LiveCallCard(props: LiveCallCardProps) {
         <Text className="text-muted-foreground">{summary}</Text>
       </Box>
       <Box className="items-start p-2">
-        <Button size="sm" aria-expanded={open} disabled={busy} onPress={() => void read()}>
+        <Button size="sm" aria-expanded={open} disabled={busy} onClick={() => void read()}>
           {open ? "Hide the words" : "Read the words"}
         </Button>
       </Box>

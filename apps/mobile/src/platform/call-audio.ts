@@ -1,9 +1,13 @@
 import type { Platform } from "@duckbot/data";
-import { requireOptionalNativeModule, type NativeModule } from "expo";
+import { requireOptionalNativeModule } from "expo";
 import { AudioModule } from "expo-audio";
 import { AppState } from "react-native";
 
-type CallAudio = NativeModule<{ interrupted: () => void }> & { start(): boolean; stop(): void };
+type CallAudio = {
+  start(): boolean;
+  stop(): void;
+  addListener(event: "interrupted", listener: () => void): { remove(): void };
+};
 
 export const prepareLiveCall: NonNullable<Platform["prepareLiveCall"]> = async (interrupt) => {
   const audio = requireOptionalNativeModule<CallAudio>("DuckCallAudio");
