@@ -3,7 +3,10 @@ import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
 import { quotedTexts } from "./quotes";
 import { reactionNote } from "./reactions";
 
-type HistoryMessage = Pick<ChatMessage, "role" | "parts" | "reactions">;
+export type HistoryMessage = Pick<ChatMessage, "role" | "parts" | "reactions"> & {
+  /** Omit tool calls and tool results from the Model request (for example a finished Heartbeat). */
+  omitTools?: boolean;
+};
 type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>;
 type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
 
@@ -27,8 +30,12 @@ export function toModelMessages(
   options: { pendingToolCallIds?: ReadonlySet<string>; model?: string } = {},
 ): ModelMessage[] {
   const resolved = new Map<string, ToolResultPart>();
-  for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.set(p.toolCallId, p);
+  for (const m of history) {
+    if (m.omitTools) continue;
+    for (const p of m.parts) if (p.type === "tool-result") resolved.set(p.toolCallId, p);
+  }
   const moved = new Set<string>();
+  const emittedCalls = new Set<string>();
   const keep = (id: string) => resolved.has(id) || options.pendingToolCallIds?.has(id) === true;
 
   const out: ModelMessage[] = [];
@@ -47,13 +54,15 @@ export function toModelMessages(
     let text = "";
     let calls: ToolCallPart[] = [];
     let open = false;
-    const own = new Set(m.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
+    let emitted = false;
+    const own = new Set(m.omitTools ? [] : m.parts.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])));
     const flush = () => {
       if (!open) return;
-      if (text || calls.length > 0) {
+      const hasText = text.trim().length > 0;
+      if (hasText || calls.length > 0) {
         out.push({
           role: "assistant",
-          content: text || null,
+          content: hasText ? text : null,
           ...(calls.length > 0
             ? {
                 toolCalls: calls.map((c) => ({
@@ -67,7 +76,9 @@ export function toModelMessages(
               }
             : {}),
         });
+        emitted = true;
         for (const c of calls) {
+          emittedCalls.add(c.id);
           const result = own.has(c.id) ? undefined : resolved.get(c.id);
           if (!result || moved.has(c.id)) continue;
           moved.add(c.id);
@@ -84,20 +95,38 @@ export function toModelMessages(
         open = true;
         text += p.content;
       } else if (p.type === "tool-call") {
-        if (!keep(p.id)) continue;
+        if (m.omitTools || !keep(p.id)) continue;
         open = true;
         calls.push(p);
       } else if (p.type === "tool-result") {
+        if (m.omitTools) continue;
         flush();
-        if (!moved.has(p.toolCallId)) out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
+        if (!moved.has(p.toolCallId) && emittedCalls.has(p.toolCallId)) {
+          moved.add(p.toolCallId);
+          out.push({ role: "tool", content: p.content, toolCallId: p.toolCallId });
+        }
       }
     }
     flush();
     // A call that waits for its result must stay the last message.
-    const waits = m.parts.some((p) => p.type === "tool-call" && !resolved.has(p.id) && keep(p.id));
-    if (byUser && !waits) out.push({ role: "user", content: reactionNote(byUser, "your message above") });
+    const waits = !m.omitTools && m.parts.some((p) => p.type === "tool-call" && !resolved.has(p.id) && keep(p.id));
+    if (emitted && byUser && !waits) out.push({ role: "user", content: reactionNote(byUser, "your message above") });
   }
   return out;
+}
+
+/** True while a `request_secret` card in this message still waits for an answer. */
+export function hasPendingSecretRequest(parts: ReadonlyArray<MessagePart>): boolean {
+  const ids = parts
+    .filter((p): p is Extract<MessagePart, { type: "secret-request" }> => p.type === "secret-request")
+    .map((p) => p.requestId);
+  if (ids.length === 0) return false;
+  return parts.some(
+    (p) =>
+      p.type === "tool-result" &&
+      p.content.includes('"status":"requested"') &&
+      ids.some((id) => p.content.includes(`"requestId":"${id}"`)),
+  );
 }
 
 /** The id of the card in the result of `request_secret`. */

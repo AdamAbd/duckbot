@@ -782,6 +782,7 @@ export function approvalDescription(
       return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
     return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
   }
+  if (a.toolName === "send_email") return `${botName} wants to send this from its email address.`;
   // The rows of a Trigger show its account.
   const account = isTriggerChange(a.toolName) ? null : accountLine(a);
   if (account) return account;

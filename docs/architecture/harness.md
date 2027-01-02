@@ -158,6 +158,11 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - Never start a new work turn inside an active turn.
 - Cap tool output size and redact Secrets and PII before storage.
 - **Long chats:** Each Model request has at most about 120,000 tokens of messages (`turn/compact-history.ts`).
+  - For a finished Heartbeat, later Model requests include only the report text, and no tool calls or tool results (`bot/bot-agent.ts`, `turn/messages.ts`).
+  - Duck Bot decides this from the saved origin of the Run, so reports saved before this rule use it too.
+  - A Heartbeat that waits for an Approval or a Secret keeps its tool calls until it ends.
+  - A finished Heartbeat without report text leaves no empty message in the request.
+  - Saved messages, the chat, and the Worked Trace stay unchanged.
   - The harness first removes old tool results from the request. It keeps the newest 25 results and all chat text.
   - If the request is still too long, the harness also removes the oldest messages. A short note replaces them.
   - The instructions of a copied Bot always stay. The saved chat does not change, and the User sees all messages.

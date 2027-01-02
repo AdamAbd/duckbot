@@ -335,6 +335,14 @@ describe("in a stopped account", () => {
       params: { hookId: HOOK },
     });
     expect(answer.status).toBe(200);
+    const token = crypto.randomUUID();
+    d1.prepare("UPDATE email_settings SET resend_hook=? WHERE handle='alex'").run(token);
+    const resend = await import("../routes/api/webhooks.resend.$hookId");
+    const refused = await handlersOf(resend.Route)["POST"]!({
+      request: new Request("https://duckbot.example/hook", { method: "POST", body: "{}" }),
+      params: { hookId: token },
+    });
+    expect(refused.status).toBe(404);
     expect(h.objects).toEqual([]);
     d1.exec("UPDATE user SET deletion_started_at = NULL");
     expect(await new EmailStore(binding as never).owner("alex")).not.toBeNull();
@@ -357,6 +365,7 @@ describe("in a stopped account", () => {
     "desktops.pairing.ts": "a code without a User. Only a session can confirm it",
     "desktops.pairing.$pairingId.ts": "a Desktop reads the state of its own code",
     "r.$token.ts": "`serveReport` (test above)",
+    "webhooks.resend.$hookId.ts": "D1 excludes stopped accounts before UserHub (test above)",
     "webhooks.composio.$hookId.ts": "drops the event (test above)",
     "mcp.callback.ts": "shows only the page `Sign-in failed`",
     "mcp.client-metadata.ts": "public document of this server",
