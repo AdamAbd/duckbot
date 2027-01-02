@@ -174,7 +174,8 @@ export class TelegramConnection {
       answeringBotId: state.answeringBotId,
       sendApprovals: state.sendApprovals,
       sendFinishedWork: state.sendFinishedWork,
-      linkExpiresAt: state.link?.expiresAt ?? null,
+      // A used code without an account failed: the User needs a new one.
+      linkExpiresAt: state.link && !state.link.used ? state.link.expiresAt : null,
     };
   }
 

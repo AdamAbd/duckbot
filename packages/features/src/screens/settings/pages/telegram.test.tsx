@@ -201,6 +201,33 @@ describe("Settings > Notifications > Telegram (M27-2)", () => {
     expect(screen.getByText("Bot that answers")).toBeTruthy();
   });
 
+  const openLinkStep = async () => {
+    const page = openTelegram();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    fireEvent.change(await screen.findByLabelText("Token"), {
+      target: { value: "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Open it on your phone");
+    return page;
+  };
+
+  it("removes the saved token when the User cancels before an account is connected", async () => {
+    const { changeTelegramConnection } = await openLinkStep();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(changeTelegramConnection).toHaveBeenLastCalledWith({ action: "disconnect" }));
+    await waitFor(() => expect(screen.queryByText("Open it on your phone")).toBeNull());
+  });
+
+  it("offers a new code when the code was used without a connection", async () => {
+    const { setState } = await openLinkStep();
+    setState({ ...disconnected(), status: "waiting", botUsername: "my_duck_bot", answeringBotId: BOT.id });
+    expect(await screen.findByText("This code did not work.", {}, { timeout: 5000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New code" }));
+    expect(await screen.findByText("Waiting for Telegram…")).toBeTruthy();
+  });
+
   it("shows clear message when server has no public HTTPS address", async () => {
     openTelegram({ initial: disconnected(false) });
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }));

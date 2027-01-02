@@ -1300,8 +1300,10 @@ export class UserHub extends Agent<HarnessEnv> {
             .bind(this.userId, hookId, telegramBotId, Date.now())
             .run();
           return result.success;
-        } catch {
-          return false;
+        } catch (error) {
+          // Only a different User with this bot is a conflict. A database failure is not.
+          if (/UNIQUE/i.test(String(error))) return false;
+          throw error;
         }
       },
       claimAccount: async ({ hookId, telegramUserId, linkedAt }) => {

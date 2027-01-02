@@ -295,7 +295,7 @@ describe("TelegramConnection", () => {
         message: { chat: { id: 42, type: "private" }, from: { id: 42, username: "alex" }, text: `/start ${code2}` },
       }),
     );
-    expect((await user2.view()).status).toBe("waiting");
+    expect(await user2.view()).toMatchObject({ status: "waiting", linkExpiresAt: null });
     expect(fake.sent.at(-1)?.text).not.toMatch(/another user|other user/i);
   });
 

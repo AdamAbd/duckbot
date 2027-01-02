@@ -38,6 +38,7 @@ import { Bell, Check, KeyRound, ShieldCheck, TriangleAlert, UserRound } from "lu
 import { useEffect, useState } from "react";
 import { useCached, type SettingsPageProps } from "../settings-tab";
 import { ConfirmDialog, errorMessage, RetryButton, saveOrToast } from "../parts";
+import { botCharacter } from "../../bots/contacts";
 import { NotificationsPage } from "./notifications";
 
 const BOTFATHER_URL = "https://t.me/BotFather";
@@ -129,7 +130,12 @@ function TelegramConnectDialog({
     return () => clearTimeout(timer);
   }, [step, expiresAt]);
 
+  // The code was used, but the account could not connect.
+  const codeUsed = step === "link" && settings?.status === "waiting" && settings.linkExpiresAt === null;
+
   const close = () => {
+    // Without a connected account, Duck Bot keeps no token.
+    if (step === "link") change.mutate({ action: "disconnect" });
     setToken("");
     setTokenError("");
     setLinkUrl(null);
@@ -293,7 +299,7 @@ function TelegramConnectDialog({
         onAction: close,
       }}
       primaryAction={
-        expired || !linkUrl
+        expired || codeUsed || !linkUrl
           ? {
               label: "New code",
               loading: change.isPending,
@@ -307,7 +313,7 @@ function TelegramConnectDialog({
       }
     >
       <Box className="flex flex-col items-center gap-4 py-2">
-        {!expired && linkUrl ? (
+        {!expired && !codeUsed && linkUrl ? (
           <>
             <QrCode value={linkUrl} size={184} label="QR code to open your Telegram bot" />
             <Box className="flex flex-row items-center gap-2 text-muted-foreground" role="status" aria-live="polite">
@@ -317,7 +323,7 @@ function TelegramConnectDialog({
           </>
         ) : (
           <Box className="flex flex-col items-center gap-2 py-6 text-center" role="status" aria-live="polite">
-            <Text className="text-sm font-medium">This code expired.</Text>
+            <Text className="text-sm font-medium">{codeUsed ? "This code did not work." : "This code expired."}</Text>
             <Text className="text-sm text-muted-foreground">Get a new code to link your Telegram account.</Text>
           </Box>
         )}
@@ -395,7 +401,7 @@ function TelegramConnectedPage({
           {
             id: "telegram-bot",
             media: activeBot ? (
-              <DuckAvatar character={activeBot.role === "chief-of-staff" ? "chief-of-staff" : "code-bot"} size={28} />
+              <DuckAvatar character={botCharacter(activeBot)} size={28} />
             ) : (
               <Skeleton className="size-7 rounded-full" />
             ),
