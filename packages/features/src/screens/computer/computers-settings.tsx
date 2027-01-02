@@ -24,7 +24,6 @@ import {
   ListSection,
   SectionHeader,
   Text,
-  useRetry,
   type ListSectionItem,
 } from "@duckbot/ui";
 import { Clock, Plus, Folder, Laptop, Monitor, RefreshCw, TriangleAlert } from "lucide-react";

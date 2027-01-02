@@ -62,9 +62,11 @@ function open(
   };
   const editComputer = vi.fn(async () => ({}));
   const computerAction = vi.fn(async () => ({}));
+  const detectDesktopAgents = vi.fn(async () => desktop);
   const desktopFolder = vi.fn(async () => ({ ok: true }));
   const client = fakeClient({
     desktopFolder,
+    detectDesktopAgents,
     computerAction,
     listSecrets: async () => [],
     getModelSlots: async () => ({ main: null, backup: null, background: null, agent: "codex", agentComputer: "dsk_1" }),
@@ -133,7 +135,7 @@ function open(
       </PlatformProvider>
     </Providers>,
   );
-  return { desktopFolder, href, stopCodingRun, editComputer, computerAction };
+  return { detectDesktopAgents, desktopFolder, href, stopCodingRun, editComputer, computerAction };
 }
 
 it("asks again with the same path after expiry", async () => {
@@ -489,4 +491,13 @@ it.each(["web", "mobile"] as const)("updates from the Version row on %s", async 
       revision: 0,
     }),
   );
+});
+
+it("checks every computer on Refresh and does not wake the cloud Computer", async () => {
+  const { detectDesktopAgents, computerAction } = open("&desktop=dsk_1", "online", false, true, false, "web", true);
+  await screen.findByRole("button", { name: "Codex details" });
+  expect(detectDesktopAgents).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(detectDesktopAgents).toHaveBeenCalledWith("dsk_1"));
+  expect(computerAction).toHaveBeenCalledWith({ action: "detect", account: "PRIMARY", wake: false });
 });

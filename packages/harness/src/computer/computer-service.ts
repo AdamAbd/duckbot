@@ -152,7 +152,10 @@ export class ComputerService {
           }
         : null,
       disabledAgents: disabledAgents(row?.disabled_agents),
-      ...visibleAgents(cloudAgents(cached?.agents ?? [], row?.disabled_agents), removedAgents(row?.disabled_agents)),
+      ...visibleAgents(
+        cloudAgents(cached?.agents ?? [], row?.disabled_agents, cached ? Date.parse(cached.checkedAt) : 0),
+        removedAgents(row?.disabled_agents),
+      ),
       checkedAt: cached?.checkedAt ?? null,
     };
   }
@@ -316,6 +319,7 @@ export class ComputerService {
   }
 
   private async scan(client: InstaboxClient, machineId: string, computerId: string) {
+    const checkedAt = new Date(this.now()).toISOString();
     const res = await client.exec(machineId, { cmd: detectScript(), timeoutSeconds: 60 });
     if (res.exitCode !== 0 || res.timedOut || res.truncated) {
       throw new Error("[conflict] The Computer could not check Coding Agents. Try again.");
@@ -323,10 +327,7 @@ export class ComputerService {
     const agents = parseDetect(res.stdout) as DetectedAgent[];
     if (this.d.baseUrl === INSTABOX_DEFAULT_API)
       await Promise.allSettled(agents.map((a) => checkRelease(a, this.d.fetch ?? fetch)));
-    await this.d.kv.put(
-      this.agentsKey(),
-      JSON.stringify({ computerId, agents, checkedAt: new Date(this.now()).toISOString() }),
-    );
+    await this.d.kv.put(this.agentsKey(), JSON.stringify({ computerId, agents, checkedAt }));
   }
 
   /** Machine ready for a Run: wakes it when paused. Null when no Computer or no key. */

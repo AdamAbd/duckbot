@@ -459,7 +459,10 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     vi.useFakeTimers();
     try {
       expect(t.relay.updateAgent(desktopId, "codex", 0)).toBe(true);
-      await vi.advanceTimersByTimeAsync(135001);
+      // The socket stays online while the updater fails to answer.
+      await vi.advanceTimersByTimeAsync(75000);
+      await t.relay.onMessage(socket, '{"v":1,"kind":"ping"}');
+      await vi.advanceTimersByTimeAsync(60001);
       expect(t.relay.getDesktop(desktopId)?.agents[0]).toMatchObject({
         updateState: "failed",
         version: "1.0.0",

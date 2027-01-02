@@ -2,7 +2,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { claimAgent } from "./agent-place";
 import { InstaboxClient } from "./instabox";
-import { CloudUpdate, updateInstalled, checkRelease } from "./agent-updates";
+import { CloudUpdate, updateInstalled, checkRelease, cloudAgents } from "./agent-updates";
 
 it("blocks only this Computer and agent, waits for the Run and ignores a replay after failure", async () => {
   const sql = new DatabaseSync(":memory:");
@@ -78,4 +78,20 @@ it("checks public release tags without forwarding the installed version", async 
   });
   expect(calls).toEqual(["https://api.github.com/repos/openai/codex/releases/latest"]);
   expect(item).toMatchObject({ version: "0.9.0", latestVersion: "0.10.0" });
+});
+
+it("uses the verified version only until a later Computer check", () => {
+  const agents = [
+    {
+      agent: "codex" as const,
+      login: "unknown" as const,
+      installed: true,
+      authMethods: [],
+      version: "1.0.0",
+      latestVersion: "1.1.0",
+    },
+  ];
+  const state = JSON.stringify({ update_codex: { revision: 1, state: "done", version: "1.1.0", finished: 2000 } });
+  expect(cloudAgents(agents, state, 1000)[0]?.version).toBe("1.1.0");
+  expect(cloudAgents(agents, state, 3000)[0]?.version).toBe("1.0.0");
 });

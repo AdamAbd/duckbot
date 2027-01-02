@@ -77,9 +77,9 @@ export class CloudUpdate {
     if (!pending) return;
     const transition = async (from: string, to: string, installed: string | null = null) => {
       const result = await this.db
-        .prepare(`UPDATE computers SET disabled_agents=json_set(disabled_agents,?3||'.state',?6,?3||'.version',?7,?3||'.until',unixepoch()+180)
+        .prepare(`UPDATE computers SET disabled_agents=json_set(disabled_agents,?3||'.state',?6,?3||'.version',?7,?3||'.until',unixepoch()+180,?3||'.finished',?8)
         WHERE id=?1 AND user_id=?2 AND json_extract(disabled_agents,?3||'.state')=?4 AND json_extract(disabled_agents,?3||'.revision')=?5`)
-        .bind(this.id, this.user, this.path, from, pending.revision, to, installed)
+        .bind(this.id, this.user, this.path, from, pending.revision, to, installed, Date.now())
         .run();
       return result.meta.changes === 1;
     };
@@ -95,10 +95,16 @@ export class CloudUpdate {
   }
 }
 
-export function cloudAgents(agents: DetectedAgent[], flags = "{}") {
+export function cloudAgents(agents: DetectedAgent[], flags = "{}", checkedAt = 0) {
   const updates = JSON.parse(flags) as Record<
     string,
-    { revision: number; state: DetectedAgent["updateState"] | "done"; version?: string; until?: number }
+    {
+      revision: number;
+      state: DetectedAgent["updateState"] | "done";
+      version?: string;
+      until?: number;
+      finished?: number;
+    }
   >;
   return agents.map((item) => {
     const u = updates["update_" + item.agent];
@@ -106,7 +112,7 @@ export function cloudAgents(agents: DetectedAgent[], flags = "{}") {
     const next = { ...item, updateRevision: u.revision };
     if (u.state !== "done")
       next.updateState = u.state === "updating" && u.until && u.until * 1000 < Date.now() ? "failed" : u.state;
-    else if (u.version && item.version && newer(u.version, item.version)) {
+    else if (u.version && item.version && (u.finished ?? 0) > checkedAt && newer(u.version, item.version)) {
       next.version = u.version;
       if (!item.latestVersion || !newer(item.latestVersion, u.version)) delete next.latestVersion;
     }
