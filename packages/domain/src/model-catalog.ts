@@ -339,7 +339,8 @@ const LIMITS_AND_DATES: Record<
   "anthropic/claude-opus-4-6": [1000000, 128000, "2026-02-04"],
   "anthropic/claude-sonnet-4-6": [1000000, 128000, "2026-02-17"],
   "anthropic/claude-opus-4-5": [200000, 64000, "2025-11-24"],
-  "anthropic/claude-sonnet-4-5": [1000000, 64000, "2025-09-29"],
+  // 200,000 without the beta header, which Duck Bot does not send.
+  "anthropic/claude-sonnet-4-5": [200000, 64000, "2025-09-29"],
   "anthropic/claude-haiku-4-5": [200000, 64000, "2025-10-15"],
   "openai/gpt-5.6": [1050000, 128000, "2026-07-09", 922000],
   "openai/gpt-5.6-luna": [1050000, 128000, "2026-07-09", 922000],
