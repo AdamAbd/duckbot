@@ -61,7 +61,7 @@ export function fakeDoStorage(db = new DatabaseSync(":memory:")) {
     async sync() {},
     async deleteAlarm() {},
     async deleteAll() {
-      for (const name of tableNames(db)) db.exec(`DROP TABLE "${name}"`);
+      for (const name of tableNames(db)) db.exec(`DROP TABLE IF EXISTS "${name}"`);
       values.clear();
     },
     transactionSync<T>(fn: () => T): T {
