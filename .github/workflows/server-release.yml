@@ -1,0 +1,43 @@
+name: Check server release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Server version (major.minor.patch)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == 'AdamAbd/duckbot' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: server-release
+    env:
+      DUCKBOT_RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - uses: voidzero-dev/setup-vp@v1.21.2
+        with:
+          node-version: "26"
+      - run: vp run web#build
+        env:
+          DUCKBOT_PUBLIC_URL: https://duckbot.invalid
+      - run: node packages/cli/build-release.cjs
+        env:
+          DUCKBOT_RELEASE_KEY: ${{ secrets.DUCKBOT_RELEASE_KEY }}
+      - run: npm pack --ignore-scripts
+        working-directory: packages/cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duckbot
+          path: packages/cli/duckbot-*.tgz
+          if-no-files-found: error

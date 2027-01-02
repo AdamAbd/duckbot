@@ -6,6 +6,13 @@
     "duckbot": "duckbot.cjs"
   },
   "files": [
-    "duckbot.cjs"
-  ]
+    "duckbot.cjs",
+    "release.cjs",
+    "release-key.cjs",
+    "dist/pin.json",
+    "dist/server.bin"
+  ],
+  "devDependencies": {
+    "@types/node": "catalog:"
+  }
 }
