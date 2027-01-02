@@ -186,7 +186,7 @@ export function EmailService({
                 onChange={setDomain}
                 onEnter={submit}
               />
-            )}{" "}
+            )}
           </FormDialog>
         ) : null}
       </>
