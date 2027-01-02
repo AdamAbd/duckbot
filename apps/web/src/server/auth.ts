@@ -40,17 +40,19 @@ function authSecret(): string {
 }
 
 // Social sign-in appears only when both values of a provider are configured.
-const socialProviders = {
-  ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
-    ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
-    : {}),
-  ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
-    ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
-    : {}),
-};
+const socialProviders = env.OWNER_SETUP
+  ? {}
+  : {
+      ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } }
+        : {}),
+      ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+        ? { github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET } }
+        : {}),
+    };
 
 /** Dev/E2E only: a fake OAuth provider (`fake`) so the Desktop sign-in flow runs without Google. */
-const fakeOAuthUrl = isDevelopment() ? (env.DESKTOP_FAKE_OAUTH_URL ?? "").replace(/\/$/, "") : "";
+const fakeOAuthUrl = !env.OWNER_SETUP && isDevelopment() ? (env.DESKTOP_FAKE_OAUTH_URL ?? "").replace(/\/$/, "") : "";
 
 /** Providers that `GET /api/auth/desktop/start?provider=` accepts. */
 export const desktopProviders = new Set<string>([...Object.keys(socialProviders), ...(fakeOAuthUrl ? ["fake"] : [])]);
@@ -90,8 +92,7 @@ function signInEmailOf(body: unknown): string {
 }
 
 /** Every new User gets one Chief of Staff Bot (Phase 1 has exactly one Bot). */
-async function createChiefOfStaff(userId: string): Promise<void> {
-  const id = `bot_${crypto.randomUUID()}`;
+async function createChiefOfStaff(userId: string, id = `bot_${crypto.randomUUID()}`): Promise<void> {
   await db
     .insert(schema.bots)
     .values({
@@ -109,6 +110,13 @@ async function createChiefOfStaff(userId: string): Promise<void> {
   logEvent("info", "bot.created", { userId, botId: id });
 }
 
+/** A retry after a Worker restart must configure the same Bot. */
+export async function initializeOwner(id: string, timezone: string) {
+  await (await hubStub(id)).setTimezone(timezone, true);
+  await createChiefOfStaff(id, `bot_${id}`);
+  await env.DB.prepare("UPDATE owner_setup SET used_at=unixepoch() WHERE id=1 AND used_at=0").run();
+}
+
 function createAuth() {
   return betterAuth({
     secret: authSecret(),
@@ -120,7 +128,7 @@ function createAuth() {
       ...(isDevelopment() ? { useSecureCookies: false } : {}),
     },
     database: drizzleAdapter(db, { provider: "sqlite", schema }),
-    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    emailAndPassword: { enabled: true, minPasswordLength: 8, disableSignUp: !!env.OWNER_SETUP },
     socialProviders,
     session: {
       freshAge: RECENT_SIGN_IN_SECONDS,
@@ -145,6 +153,13 @@ function createAuth() {
     hooks: {
       // By the path of the endpoint, so another form of the URL cannot skip it.
       before: createAuthMiddleware(async (ctx) => {
+        if (
+          env.OWNER_SETUP &&
+          /^\/(sign-up|sign-in\/(?!email$)|callback|link-social|unlink-account|change-email|set-password|change-password|reset-password|oauth2\/(link|callback))/.test(
+            ctx.path,
+          )
+        )
+          throw APIError.from("FORBIDDEN", { code: "OWNER_ONLY", message: "Only the owner can sign in." });
         if (ctx.path === "/sign-in/email") {
           const email = signInEmailOf(ctx.body);
           const [waitMs, signInHash] = await Promise.all([startSignInTry(email, ctx.headers), passwordHashOf(email)]);
@@ -190,6 +205,17 @@ function createAuth() {
       session: {
         create: {
           before: async (session, ctx) => {
+            if (env.OWNER_SETUP) {
+              const setup = await env.DB.prepare("SELECT used_at FROM owner_setup WHERE id=1").first<{
+                used_at: number | null;
+              }>();
+              if (setup?.used_at == null) return false;
+              if (setup.used_at === 0) {
+                const user = await db.select().from(schema.user).where(eq(schema.user.id, session.userId)).get();
+                if (!user) return false;
+                await initializeOwner(user.id, user.timezone);
+              }
+            }
             // The code exchange of an app sets its own values.
             if ((session as { app?: string | null }).app !== undefined) return;
             const callbackURL = ctx ? (await getOAuthState())?.callbackURL : undefined;
@@ -205,7 +231,7 @@ function createAuth() {
         delete: { after: (session) => closeSockets(session.userId, [session.id]) },
       },
       account: {
-        create: { before: async () => ((await isConfirmation()) ? false : undefined) },
+        create: { before: async () => (env.OWNER_SETUP || (await isConfirmation()) ? false : undefined) },
         update: { after: finishConfirmation },
         delete: {
           // `/unlink-account` examined the session. The deletion of Better Auth after this hook finds no row.
@@ -221,6 +247,7 @@ function createAuth() {
       user: {
         create: {
           before: async (user) => {
+            if (env.OWNER_SETUP) return false;
             const oauth = await getOAuthState();
             return {
               data: {

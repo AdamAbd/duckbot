@@ -935,13 +935,13 @@ export function useSignIn() {
 }
 
 /** `Forgot password?` shows only when the server can send the link. An earlier server has no such route. */
-export function usePasswordResetAvailable(): boolean {
+export function usePasswordRecovery() {
   const api = useApiClient();
   const { data } = useQuery({
     ...settings.passwordResetOptions(api),
     retry: false,
   });
-  return data?.available ?? false;
+  return data;
 }
 
 const signOutListeners = new WeakMap<QueryClient, Set<(userId: string) => void>>();

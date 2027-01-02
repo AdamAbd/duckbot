@@ -79,7 +79,7 @@ function cloud(home: string) {
     if (auth !== "Bearer " + (path.startsWith("workers/assets/") ? "assets" : token)) unsafe.push(path);
     if (path === "user/tokens/verify")
       return result({ status: "active", expires_on: new Date(Date.now() + 60000).toISOString() });
-    if (path === "accounts") return result([{ id, name: "Alex" }]);
+    if (path === "accounts") return result([{ id: fail === "wrong account" ? "b".repeat(32) : id, name: "Alex" }]);
     if (path === "workers/subdomain") return result({ subdomain: "example" });
     const body = typeof init.body === "string" ? JSON.parse(init.body) : {};
     if (init.method === "GET") {
@@ -122,7 +122,12 @@ function cloud(home: string) {
       if (path.endsWith("/query")) {
         if (body.sql.startsWith("SELECT"))
           return result([{ success: true, results: migrated ? [{ name: "0000_init.sql" }] : [] }]);
-        if (!body.sql.includes("unixepoch()+900,5") || !body.sql.includes("WHERE used_at IS NULL"))
+        if (
+          body.sql.startsWith("UPDATE owner_setup")
+            ? !body.sql.includes("expires_at=unixepoch()+900,attempts_left=5 WHERE id=1") ||
+              body.sql.includes("used_at")
+            : !body.sql.includes("unixepoch()+900,5") || !body.sql.includes("WHERE used_at IS NULL")
+        )
           unsafe.push("setup");
         challenges.push(body.params[0]);
         writes.push("code");
@@ -158,7 +163,7 @@ function cloud(home: string) {
       const metadata = JSON.parse(await (init.body.get("metadata") as Blob).text());
       if (!init.body.has(metadata.main_module) || metadata.assets.jwt !== "uploaded") unsafe.push("bundle");
       if (
-        !metadata.assets.config.run_worker_first ||
+        metadata.assets.config.run_worker_first !== false ||
         !metadata.bindings.some((binding: Row) => binding.name === "OWNER_SETUP" && binding.text === "pending")
       )
         unsafe.push("open worker");
@@ -191,7 +196,7 @@ function cloud(home: string) {
       cancelled: cancellation.signal,
       request,
       home,
-      release: checked,
+      release: mode === "code" ? undefined : checked,
       mode,
       socket: async () => {
         stop("socket");
@@ -332,4 +337,24 @@ it("recovers a tagged Worker even when it took the last available slot", async (
   for (let i = 0; i < 499; i++) api.tables["workers/scripts"]!.push({ id: "other-" + i });
   expect(await api.run("", "--resume")).toContain("works once");
   expect(api.secrets).toHaveLength(5);
+});
+
+it("rotates only the recorded server code after checking the account and binding", async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), "duckbot-code-"));
+  onTestFinished(() => rmSync(home, { recursive: true }));
+  const api = cloud(home);
+  await api.run();
+  const records = installations(home).list();
+  api.writes.length = 0;
+  expect(await api.run("wrong account", "code")).toContain("Use account " + id);
+  expect(await api.run("binding", "code")).not.toContain("Code ");
+  expect(api.writes).toEqual([]);
+  const output = await api.run("", "code");
+  const code = /Code +([\w-]{27}) /.exec(output)?.[1] ?? "";
+  expect(code).toHaveLength(27);
+  expect(output).toContain(".example.workers.dev/setup");
+  expect(api.writes).toEqual(["code"]);
+  expect(api.challenges[1]).toBe(createHash("sha256").update(code).digest("hex"));
+  expect(api.challenges[1]).not.toBe(api.challenges[0]);
+  expect(installations(home).list()).toEqual(records);
 });

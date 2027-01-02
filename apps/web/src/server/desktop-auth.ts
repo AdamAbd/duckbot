@@ -70,6 +70,7 @@ export async function desktopStart(request: Request): Promise<Response> {
 }
 
 export async function desktopFinish(request: Request): Promise<Response> {
+  if (env.OWNER_SETUP) return apiError("forbidden", "Sign in with email and password.");
   const state = new URL(request.url).searchParams.get("state") ?? "";
   if (!STATE.test(state)) return apiError("bad_request", "Invalid state");
   const session = await auth.api.getSession({ headers: request.headers });
@@ -96,6 +97,7 @@ export async function desktopFinish(request: Request): Promise<Response> {
 }
 
 export async function desktopExchange(code: string, headers = new Headers()): Promise<Response> {
+  if (env.OWNER_SETUP) return apiError("forbidden", "Sign in with email and password.");
   const key = codeKey(code);
   const stored = await env.KV.get<{ token: string }>(key, "json");
   if (!stored) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");

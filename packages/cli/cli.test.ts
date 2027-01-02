@@ -74,3 +74,8 @@ it("offers Linux Pairing and rejects arguments before starting a privileged proc
     });
   }
 });
+
+it("requires a terminal to issue an owner code", () => {
+  expect(cli("code").stderr).toContain("interactive terminal");
+  expect(cli("code", "extra").stderr).toContain("Usage: duckbot code");
+});

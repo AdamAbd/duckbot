@@ -157,7 +157,12 @@ The `push` and `email` fields report the Web Push and Email Surface configuratio
 3. Provision resources with public access closed. Save the D1 ID before remote migrations.
 4. Create the authentication, Vault and VAPID keys once. Give the User a separate secure recovery procedure.
 5. Apply migrations. Verify bindings, Vectorize dimensions, HTTPS, OAuth callbacks and WebSocket upgrades.
-6. Bind the owner through a verified identity or a single-use setup code. Disable open registration.
+6. Use the terminal code once within 15 minutes. Create the owner with an email address and a password.
+   The installer sets `OWNER_SETUP` on the Worker. Keep this binding after setup. It closes registration and social sign-in.
+   Five wrong codes stop further attempts on the server. Run `npx duckbot code` to replace the code and start again.
+   Use the installation record and a Cloudflare User API token. Grant Account Settings Read, Workers Scripts Read and D1 Edit.
+   After setup, open `/setup` with a new code to reset the password. This ends all sessions and Coding Agent access.
+   The email address and data stay the same. Sign in again on each device.
 7. Ask the owner to add a Model BYOK Key in Vault. Test chat and a Routine.
 8. Show a connection URL and QR code without Secret values. Confirm the origin before sign-in.
 9. Limit tokens, caches, push subscriptions and Pairing to one installation. Clear old connections on a switch.

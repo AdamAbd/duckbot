@@ -23,6 +23,7 @@ const SENDER_NAME = "Duck Bot";
  * `@duckbot/harness` knows `ACCOUNT_EMAIL`. The first service is Cloudflare Email Service. Add another one here.
  */
 export function accountEmailSender(config: WebEnv = env): SendAccountEmail | null {
+  if (config.OWNER_SETUP) return null;
   const address = config.ACCOUNT_EMAIL_FROM?.trim();
   if (!address) return null;
   const from = { email: address, name: SENDER_NAME };

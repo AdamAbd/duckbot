@@ -9,7 +9,7 @@ const isDark = (request: Request) =>
   (request.headers.get("cookie") ?? "").split(";").some((c) => c.trim() === `${THEME_COOKIE}=dark`);
 
 /** Keep the response usable even when the router cannot start. */
-function errorDocument(status: 404 | 500, request: Request) {
+export function errorDocument(status: 404 | 500, request: Request) {
   const dark = isDark(request);
   const html =
     request.method === "HEAD"

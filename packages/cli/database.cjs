@@ -50,11 +50,13 @@ function database(api, id) {
     if (job.status !== "complete" || !job.success || !(await applied())) throw new Error();
     return names.length;
   }
-  async function setupCode() {
+  async function setupCode(rotate = false) {
     const code = randomBytes(20).toString("base64url");
     // A lost response may leave an undisclosed code. Replace only an unused challenge.
     const result = await query(
-      `INSERT INTO owner_setup(id,code_hash,expires_at,attempts_left)
+      rotate
+        ? "UPDATE owner_setup SET code_hash=?,expires_at=unixepoch()+900,attempts_left=5 WHERE id=1"
+        : `INSERT INTO owner_setup(id,code_hash,expires_at,attempts_left)
       VALUES(1,?,unixepoch()+900,5) ON CONFLICT(id) DO UPDATE SET
       code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts_left=5 WHERE used_at IS NULL`,
       [digest(code)],
