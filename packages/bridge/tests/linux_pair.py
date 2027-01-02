@@ -116,6 +116,8 @@ try:
     assert request("command", {"name": "projects.list"})["payload"]["folders"] == []
     assert not request("command", {"name": "session.start", "payload": {
         "prompt": "private-prompt", "output": "private-output"}})["ok"]
+    update = request("command", {"name": "agents.update", "payload": {"agent": "codex"}})
+    assert not update["ok"] and update["error"]["code"] == "folder_not_allowed"
     request("revoke", {})
     finish(pair, tty)
     assert not key.exists()
