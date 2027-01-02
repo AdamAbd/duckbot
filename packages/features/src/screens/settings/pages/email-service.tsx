@@ -255,7 +255,12 @@ export function EmailService({
         {!connection.receiving ? (
           <>
             {receive}
-            <Button variant="outline" disabled={busy} onClick={() => void change({ action: "check" })}>
+            <Button
+              variant="outline"
+              size={mobile ? "action" : "default"}
+              disabled={busy}
+              onClick={() => void change({ action: "check" })}
+            >
               Check again
             </Button>
           </>
@@ -275,7 +280,7 @@ export function EmailService({
   const check = (
     <Button
       variant="outline"
-      size={mobile ? "default" : "sm"}
+      size={mobile ? "action" : "sm"}
       disabled={busy}
       onClick={() => void change({ action: "check" })}
     >
@@ -305,7 +310,12 @@ export function EmailService({
       )}
       {receive}
       {mobile ? check : null}
-      <Button variant="outline" disabled={busy} onClick={() => void change({ action: "disconnect" })}>
+      <Button
+        variant="outline"
+        size={mobile ? "action" : "default"}
+        disabled={busy}
+        onClick={() => void change({ action: "disconnect" })}
+      >
         Stop
       </Button>
     </>

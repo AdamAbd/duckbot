@@ -371,6 +371,12 @@ describe("Email with Resend", () => {
       for (const theme of ["light", "dark"]) {
         a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
         a.js("new Promise(resolve=>setTimeout(()=>resolve(true),350))");
+        if (name === "records" && width === 390)
+          expect(
+            a.js(
+              "Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==='Check again').getBoundingClientRect().height",
+            ),
+          ).toBe(44);
         shot(`email-${name}-${width}-${theme}`);
       }
     }

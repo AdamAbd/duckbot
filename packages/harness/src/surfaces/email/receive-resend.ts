@@ -8,6 +8,7 @@ import {
 } from "@duckbot/domain";
 import { addressParser, type Email } from "postal-mime";
 import { z } from "zod";
+import { logEvent } from "../../observability/log";
 import { automaticMail, processInboundEmail, type EmailOwner, type InboundEmailPort } from "./inbound";
 import { requestResend, ResendFailure } from "./resend";
 
@@ -147,7 +148,11 @@ export async function receiveResend(event: ResendEvent, delivery: Delivery) {
     requireAuth: true,
     authenticationResults: verdict === "pass" ? "dmarc=pass" : "dmarc=fail",
   });
-  if (!sender.ok || sender.sender.endsWith("@" + port.domain)) return true;
+  if (!sender.ok) {
+    logEvent("warn", "email.rejected", { reason: sender.reason });
+    return true;
+  }
+  if (sender.sender.endsWith("@" + port.domain)) return true;
   const headers = new Map(Object.entries(mail.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
   if (automaticMail((name) => headers.get(name))) return true;
   const email: Email = {
