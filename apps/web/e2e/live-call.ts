@@ -138,7 +138,7 @@ export async function liveCall(
   b.clickButton("End call");
   b.waitFor("window.closedPeer && window.track.stopped");
   b.waitText("A daffodil.");
-  b.js("window.join=null; window.closedPeer=false; true");
+  b.js("Object.assign(window,{join:null,closedPeer:false})===window");
   b.clickButton("Start a Live Call");
   await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
   b.js("window.join()??true");
