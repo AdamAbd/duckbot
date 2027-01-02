@@ -1,5 +1,5 @@
 import { queryKeys, type ApiClient } from "@duckbot/data";
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import { matchQuery, onlineManager, type QueryClient } from "@tanstack/react-query";
 import * as Notifications from "expo-notifications";
 import { Platform as RN } from "react-native";
 
@@ -201,7 +201,7 @@ export function watchDeskNotifications(client: QueryClient, userId: string, acti
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const { query, action } = event;
-    if (query.queryKey[0] !== queryKeys.allDesk[0]) return;
+    if (!matchQuery({ queryKey: queryKeys.allDesk }, query)) return;
     if (action.type === "fetch" && current()) starts.set(query, Date.now());
     if (action.type !== "success" || action.manual || !current()) return;
     const started = starts.get(query);
