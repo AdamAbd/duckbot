@@ -234,7 +234,7 @@ A cloud machine owned by the User. Settings lists each Instabox account under `C
 *Do not use*: Sandbox (for Computer), box, VM
 
 **Bridge**
-The cloud Durable Object relay (`DesktopRelay`) and embedded Rust daemon in Tauri that connect cloud Bots to a paired Desktop over an outbound WebSocket.
+The cloud Durable Object relay (`DesktopRelay`) and Rust daemon connect Bots to a paired Desktop through an outbound WebSocket. Tauri embeds the daemon. In [M38](docs/roadmap/phase-3-cli.md), the command line version uses the same Rust crate.
 *Do not use*: Localhost proxy, tunnel
 
 **Trusted Device**
