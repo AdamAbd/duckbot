@@ -96,3 +96,27 @@ it("pages platform tables without rowid, including composite primary keys", asyn
   expect(next.tables[0]!.rows).toHaveLength(100);
   expect(next.tables[0]!.rows[0]).toEqual({ scope: "bot", seq: 1001 });
 });
+
+it("excludes FTS5 virtual table, shadow tables, and backfill state from backup pages", async () => {
+  const storage = { ...fakeDoStorage(), getAlarm: async () => null };
+  storage.db.exec(`
+    CREATE TABLE messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, parts TEXT NOT NULL, seq INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE VIRTUAL TABLE messages_fts USING fts5(content, thread_id UNINDEXED, message_id UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
+    CREATE TABLE messages_fts_state (id INTEGER PRIMARY KEY CHECK (id = 1), last_rowid INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE messages_fts_dirty (msg_rowid INTEGER PRIMARY KEY);
+    INSERT INTO messages VALUES ('m1', 'main', 'user', '[{"type":"text","content":"hello world"}]', 1, 100);
+    INSERT INTO messages_fts (rowid, content, thread_id, message_id) SELECT rowid, 'hello world', 'main', 'm1' FROM messages;
+    INSERT INTO messages_fts_state VALUES (1, 1, 1);
+    INSERT INTO messages_fts_dirty VALUES (1);
+  `);
+  pause(storage as never, { id: "fts", until: Date.now() + 90000 });
+  const names: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await backupPage(storage as never, "fts", cursor);
+    for (const table of page.tables) names.push(table.name);
+    cursor = page.next;
+  } while (cursor);
+  expect(names).toContain("messages");
+  expect(names.some((n) => n === "messages_fts" || n.startsWith("messages_fts_"))).toBe(false);
+});

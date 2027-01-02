@@ -109,6 +109,8 @@ export interface TurnDeps {
   models: [TurnModel, ...TurnModel[]];
   /** Persisted history, oldest first, including the new user message. */
   history: ReadonlyArray<HistoryMessage>;
+  /** Called before each Model call with the persisted messages kept after compaction. */
+  onVisibleMessages?: (visible: { minSeq?: number; ids: ReadonlySet<string> }) => void;
   systemPrompts: string[];
   sharedBotContext?: string;
   skillGuard?: { check: () => Promise<string | null> };
@@ -531,8 +533,11 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       const modelIdKey = signerOf(model) ?? null;
       const modelMaxTokens = deps.compaction?.maxTokens?.(model) ?? MAX_HISTORY_TOKENS;
       const saved = deps.compaction?.record ?? null;
+      // The history already starts at the saved cut, so a different Model keeps the cut but uses its own limit.
       const attemptRecord =
-        saved && saved.overflow && saved.model && modelIdKey && saved.model !== modelIdKey ? null : saved;
+        saved?.overflow && saved.model && modelIdKey && saved.model !== modelIdKey
+          ? { ...saved, overflow: false }
+          : saved;
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
         model: signerOf(model),
@@ -575,6 +580,13 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
                   pendingToolCallIds: deps.resume?.pendingToolCallIds,
                   record: attemptRecord,
                   saveRecord: attempt === 0 ? deps.compaction?.save : undefined,
+                  onView: (firstSeq) => {
+                    const kept = deps.history.filter((h) => h.seq !== undefined && h.seq >= (firstSeq ?? 0));
+                    deps.onVisibleMessages?.({
+                      ...(kept[0]?.seq !== undefined ? { minSeq: kept[0].seq } : {}),
+                      ids: new Set(kept.flatMap((h) => (h.id ? [h.id] : []))),
+                    });
+                  },
                   onCompact: ({ before, after, messagesBefore, messagesAfter, reason }) =>
                     logEvent("info", "turn.compacted", {
                       botId: ctx.botId,

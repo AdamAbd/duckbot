@@ -420,6 +420,60 @@ describe("Stable compaction between requests (#502)", () => {
     expect(saved).toEqual(mainRecord);
   });
 
+  it("removes old chat before the tool results of the current turn", async () => {
+    spyLogs();
+    const { model, requests } = recorder({ text: "ok" });
+    const old: History = Array.from({ length: 60 }, (_, n) => ({
+      id: `m_${n + 1}`,
+      seq: n + 1,
+      ...user(`${n} ${"y".repeat(6_000)}`),
+    }));
+    const work: History = Array.from({ length: 4 }, (_, n) => ({
+      id: `w_${n}`,
+      seq: 62 + n,
+      ...report(n, 40_000),
+    }));
+    const seen: Array<number | undefined> = [];
+    await turn(model, [...old, { id: "q", seq: 61, ...user("Compare these four pages") }, ...work], {
+      onVisibleMessages: ({ minSeq }) => void seen.push(minSeq),
+    });
+    const [sent] = requests;
+    expect(size(sent!)).toBeLessThanOrEqual(Math.ceil(MAX_HISTORY_TOKENS * 0.6));
+    expect(sent!.filter((m) => m.role === "tool" && text(m).startsWith("xxx"))).toHaveLength(4);
+    expect(sent!.some((m) => m.content === "Compare these four pages")).toBe(true);
+    // The search of old messages starts exactly where the request starts.
+    const first = Number(text(sent![1]!).split(" ")[0]);
+    expect(seen.at(-1)).toBe(first + 1);
+  });
+
+  it("does not keep the limit of a smaller Model after a change to a larger Model", async () => {
+    const logs = spyLogs();
+    const { model, requests } = recorder({ text: "ok" });
+    const history: History = Array.from({ length: 50 }, (_, n) => ({
+      id: `m_${n + 1}`,
+      seq: n + 1,
+      ...user(`${n} ${"y".repeat(4_000)}`),
+    }));
+    await turn(model, history, {
+      compaction: {
+        record: {
+          v: 1,
+          model: "openai/small",
+          maxTokens: 25_000,
+          overflow: false,
+          firstKeptSeq: 11,
+          firstKeptMessageId: "m_11",
+          evictedCount: 10,
+          clearedThroughSeq: null,
+          clearedThroughMessageId: null,
+          clearedThroughToolCallId: null,
+        },
+      },
+    });
+    expect(requests[0]).toHaveLength(41);
+    expect(logs.event("turn.compacted")).toEqual([]);
+  });
+
   it("still works when a single message is larger than the limit", async () => {
     spyLogs();
     const { model, requests } = recorder({ text: "Handled" });

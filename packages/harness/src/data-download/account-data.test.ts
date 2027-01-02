@@ -96,7 +96,7 @@ const SECRETS = [VAULT, INFISICAL, ...Object.values(TOKENS), CLIENT_SECRET, SHAP
 const LEAK = `Values: ${SECRETS.join(" and ")}.`;
 
 type Row = Record<string, unknown>;
-const skip = (table: string) => table.startsWith("__") || /migrations|^cf_/.test(table);
+const skip = (table: string) => table.startsWith("__") || /migrations|^cf_|^messages_fts_/.test(table);
 
 /** One row where each text is the name of its column. `values`: the columns that the code needs to find the row. */
 function seed(db: DatabaseSync, store: string, table: string, values: Row = {}) {

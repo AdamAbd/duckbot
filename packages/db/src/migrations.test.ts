@@ -302,3 +302,46 @@ it("0030 preserves allowed senders and gives one verified domain to one User", (
     /unique/i,
   );
 });
+
+describe("Chat search FTS migration (0019)", () => {
+  it("creates messages_fts, state, dirty queue, and keeps them in sync on update and delete", () => {
+    const db = new DatabaseSync(":memory:");
+    const storage = fakeStorage(db);
+    const at = botAgentMigrations.findIndex((m) => m.tag === "0019_chat_search_fts");
+    expect(at).toBeGreaterThan(0);
+    migrateDurableObject(storage, botAgentMigrations.slice(0, at));
+    db.exec(
+      "INSERT INTO messages (id, thread_id, role, parts, seq, created_at) VALUES ('old_1', 'main', 'user', '[{\"type\":\"text\",\"content\":\"rapat anggaran\"}]', 1, 100)",
+    );
+    migrateDurableObject(storage, botAgentMigrations);
+    expect(tables(db)).toEqual(expect.arrayContaining(["messages_fts", "messages_fts_state", "messages_fts_dirty"]));
+    // Insert queues dirty rowid.
+    db.exec(
+      "INSERT INTO messages (id, thread_id, role, parts, seq, created_at) VALUES ('m_2', 'main', 'user', '[{\"type\":\"text\",\"content\":\"café invoice\"}]', 2, 200)",
+    );
+    const row2 = db.prepare("SELECT rowid FROM messages WHERE id = 'm_2'").get() as { rowid: number };
+    expect(db.prepare("SELECT msg_rowid FROM messages_fts_dirty").all()).toEqual([{ msg_rowid: row2.rowid }]);
+    // Simulate indexing row2, then update parts (e.g. Secret redaction): trigger must remove old text from FTS immediately.
+    db.prepare("INSERT INTO messages_fts (rowid, content, thread_id, message_id) VALUES (?, ?, 'main', 'm_2')").run(
+      row2.rowid,
+      "café invoice secret_token_xyz",
+    );
+    db.prepare("DELETE FROM messages_fts_dirty WHERE msg_rowid = ?").run(row2.rowid);
+    expect(db.prepare("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"secret\"'").all()).toHaveLength(
+      1,
+    );
+    db.prepare("UPDATE messages SET parts = ? WHERE id = 'm_2'").run(
+      JSON.stringify([{ type: "text", content: "café invoice [REDACTED]" }]),
+    );
+    expect(db.prepare("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"secret\"'").all()).toEqual([]);
+    expect(db.prepare("SELECT msg_rowid FROM messages_fts_dirty").all()).toEqual([{ msg_rowid: row2.rowid }]);
+    // Delete removes from both FTS and dirty queue.
+    db.prepare("INSERT INTO messages_fts (rowid, content, thread_id, message_id) VALUES (?, ?, 'main', 'm_2')").run(
+      row2.rowid,
+      "café invoice",
+    );
+    db.prepare("DELETE FROM messages WHERE id = 'm_2'").run();
+    expect(db.prepare("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"cafe\"'").all()).toEqual([]);
+    expect(db.prepare("SELECT msg_rowid FROM messages_fts_dirty").all()).toEqual([]);
+  });
+});

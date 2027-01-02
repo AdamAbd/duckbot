@@ -135,6 +135,8 @@ interface ActiveCut {
   firstKeptMessageId: string | null;
   evictBeforeIndex: number;
   evictedCount: number;
+  /** `evictedCount` at `firstKeptSeq`. A cut inside the current turn is not in the record. */
+  savedEvictedCount: number;
   clearedThroughSeq: number | null;
   clearedThroughMessageId: string | null;
   clearedThroughToolCallId: string | null;
@@ -207,13 +209,14 @@ function chooseEvictionCut(
   previousEvicted: number,
   targetTokens: number,
   forceOne: boolean,
+  lastCut: number,
   origins?: ReadonlyArray<MessageOrigin | null>,
   pendingToolCallIds?: ReadonlySet<string>,
 ): number {
   if (kept.length <= 1) return 0;
 
   // Always keep at least the last message; if trailing tool results exist, keep their owning assistant message too.
-  let maxCut = kept.length - 1;
+  let maxCut = Math.min(kept.length - 1, lastCut);
   while (maxCut > 0 && kept[maxCut]?.role === "tool") maxCut -= 1;
 
   // Never evict a message that holds a tool call waiting for Approval.
@@ -304,6 +307,8 @@ export interface CompactHistoryOptions {
   record?: CompactionRecord | null | undefined;
   /** Persist an updated record (omitted for read-only / background / Backup attempts). */
   saveRecord?: ((record: CompactionRecord) => void | Promise<void>) | undefined;
+  /** Called for each Model call with the `seq` of the first saved message that the Model gets. */
+  onView?: ((firstSeq: number | undefined) => void) | undefined;
   /** Called only when Duck Bot actually shortens the chat. */
   onCompact: (info: CompactionInfo) => void;
 }
@@ -316,13 +321,17 @@ export interface CompactHistoryOptions {
 export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
   const modelLimit = options.maxTokens ?? MAX_HISTORY_TOKENS;
   const initial = options.record ?? null;
-  const effectiveInitialLimit = initial ? Math.min(modelLimit, initial.maxTokens) : modelLimit;
+  // Only a refusal of this Model makes the limit lower. The limit of an earlier, smaller Model does not stay.
+  const effectiveInitialLimit = initial?.overflow ? Math.min(modelLimit, initial.maxTokens) : modelLimit;
+  // The work of the current turn starts after the last User message of the saved chat.
+  let currentTurn: number | null = null;
 
   const active: ActiveCut = {
     firstKeptSeq: initial?.firstKeptSeq ?? null,
     firstKeptMessageId: initial?.firstKeptMessageId ?? null,
     evictBeforeIndex: 0,
     evictedCount: initial?.evictedCount ?? 0,
+    savedEvictedCount: initial?.evictedCount ?? 0,
     clearedThroughSeq: initial?.clearedThroughSeq ?? null,
     clearedThroughMessageId: initial?.clearedThroughMessageId ?? null,
     clearedThroughToolCallId: initial?.clearedThroughToolCallId ?? null,
@@ -350,10 +359,17 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       const source = config.providerMessages ?? config.messages;
       const head = options.pinned && source[0]?.content === options.pinned ? source.slice(0, 1) : [];
       const body = source.slice(head.length);
+      currentTurn ??= body.map((m) => m.role).lastIndexOf("user");
+      const view = (start: number) => {
+        let i = start;
+        while (i < body.length && originOf(options.origins, i)?.seq === undefined) i += 1;
+        options.onView?.(originOf(options.origins, i)?.seq);
+      };
       const headTokens = sumTokens(head);
 
       const applied = applyCut(body, active, options.origins);
       const kept = applied.kept;
+      view(applied.keptStart);
       const markerMsg =
         active.evictedCount > 0 ? [{ role: "user" as const, content: evictionMarker(active.evictedCount) }] : [];
       const currentView = [...head, ...markerMsg, ...kept];
@@ -367,58 +383,69 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       const nextLimit = force ? Math.max(1_000, Math.min(RETRY_TOKENS, Math.floor(before / 2))) : active.maxTokens;
       const targetTokens = Math.max(1_000, Math.floor(nextLimit * COMPACTION_TARGET_RATIO));
 
-      // Phase 1: clear old tool results first, keeping the chat text intact.
       const working = [...kept];
       const sizes = working.map(messageTokens);
-      let total = before;
-      const toolIndices: number[] = [];
-      for (let i = 0; i < working.length; i += 1) {
-        if (working[i]!.role === "tool") toolIndices.push(i);
-      }
-
+      const toolIndices = working.flatMap((m, i) => (m.role === "tool" ? [i] : []));
+      // The Bot still needs what it found in the current turn, so old chat goes before these results.
+      const turnStart = Math.max(0, currentTurn - applied.keptStart);
       const keepBoundary = Math.max(0, toolIndices.length - RECENT_TOOL_RESULTS);
+      let total = before;
       let clearedAny = false;
-      let lastClearedIdx = -1;
-      for (let t = 0; t < toolIndices.length; t += 1) {
-        const idx = toolIndices[t]!;
-        const msg = working[idx]!;
-        if (msg.content === TOOL_RESULT_STUB) continue;
-        const outsideRecent = t < keepBoundary;
-        const keepLast = t === toolIndices.length - 1 && !force && total <= nextLimit;
-        if (!outsideRecent && (total <= targetTokens || keepLast)) break;
-        const saved = sizes[idx]! - STUB_TOKENS;
-        working[idx] = { ...msg, content: TOOL_RESULT_STUB };
-        sizes[idx] = STUB_TOKENS;
-        total -= saved;
-        clearedAny = true;
-        lastClearedIdx = idx;
-        if (msg.toolCallId) active.clearedToolCallIds.add(msg.toolCallId);
-      }
+      let lastSaved: { id: string; seq: number; toolCallId: string } | null = null;
 
-      if (lastClearedIdx >= 0) {
-        const clearedMsg = working[lastClearedIdx]!;
-        const origin = originOf(options.origins, applied.keptStart + lastClearedIdx);
-        if (origin?.id !== undefined && origin.seq !== undefined && clearedMsg.toolCallId) {
-          active.clearedThroughSeq = origin.seq;
-          active.clearedThroughMessageId = origin.id;
-          active.clearedThroughToolCallId = clearedMsg.toolCallId;
+      const clearResults = (currentWork: boolean) => {
+        for (const [t, idx] of toolIndices.entries()) {
+          const msg = working[idx]!;
+          if (msg.content === TOOL_RESULT_STUB) continue;
+          const outsideRecent = t < keepBoundary;
+          if (!outsideRecent && !currentWork && idx > turnStart) break;
+          const keepLast = t === toolIndices.length - 1 && !force && total <= nextLimit;
+          if (!outsideRecent && (total <= targetTokens || keepLast)) break;
+          working[idx] = { ...msg, content: TOOL_RESULT_STUB };
+          total -= sizes[idx]! - STUB_TOKENS;
+          sizes[idx] = STUB_TOKENS;
+          clearedAny = true;
+          if (!msg.toolCallId) continue;
+          active.clearedToolCallIds.add(msg.toolCallId);
+          const origin = originOf(options.origins, applied.keptStart + idx);
+          if (origin?.id !== undefined && origin.seq !== undefined)
+            lastSaved = { id: origin.id, seq: origin.seq, toolCallId: msg.toolCallId };
         }
-      }
-
-      // Phase 2: if still above the 60% target (or forced with no tool results to clear), evict oldest messages.
+      };
       let evictedNow = 0;
-      if (total > targetTokens || (force && !clearedAny)) {
-        evictedNow = chooseEvictionCut(
-          working,
-          applied.keptStart,
-          sizes,
+      const evict = (lastCut: number) => {
+        const forceOne = force && !clearedAny && evictedNow === 0;
+        if (total <= targetTokens && !forceOne) return;
+        const cut = chooseEvictionCut(
+          working.slice(evictedNow),
+          applied.keptStart + evictedNow,
+          sizes.slice(evictedNow),
           headTokens,
-          active.evictedCount,
+          active.evictedCount + evictedNow,
           targetTokens,
-          force && !clearedAny,
+          forceOne,
+          lastCut - evictedNow,
           options.origins,
           options.pendingToolCallIds,
         );
+        for (let i = evictedNow; i < evictedNow + cut; i += 1) total -= sizes[i]!;
+        evictedNow += cut;
+      };
+
+      // 1. Old tool results. 2. The oldest messages, up to the current turn.
+      clearResults(false);
+      evict(turnStart);
+      // 3. Only when the current turn alone is too long: its own results, and then its oldest messages.
+      if (total > nextLimit || (force && !clearedAny && evictedNow === 0)) {
+        clearResults(true);
+        evict(working.length);
+      }
+
+      const savedClear = lastSaved as { id: string; seq: number; toolCallId: string } | null;
+      if (savedClear) {
+        active.clearedThroughSeq = savedClear.seq;
+        active.clearedThroughMessageId = savedClear.id;
+        active.clearedThroughToolCallId = savedClear.toolCallId;
       }
 
       if (!clearedAny && evictedNow === 0) {
@@ -426,12 +453,14 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
       }
 
       const finalKept = evictedNow > 0 ? working.slice(evictedNow) : working;
+      if (evictedNow > 0) view(applied.keptStart + evictedNow);
       if (evictedNow > 0) {
         active.evictedCount += evictedNow;
         const origin = originOf(options.origins, applied.keptStart + evictedNow);
         if (origin?.id !== undefined && origin.seq !== undefined) {
           active.firstKeptSeq = origin.seq;
           active.firstKeptMessageId = origin.id;
+          active.savedEvictedCount = active.evictedCount;
           active.evictBeforeIndex = 0;
         } else {
           // No persisted seq (e.g., unit test without seq or ephemeral in-turn messages): advance index cut.
@@ -469,7 +498,7 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
           overflow: active.overflow,
           firstKeptSeq: active.firstKeptSeq,
           firstKeptMessageId: active.firstKeptMessageId,
-          evictedCount: active.firstKeptSeq !== null ? active.evictedCount : 0,
+          evictedCount: active.firstKeptSeq !== null ? active.savedEvictedCount : 0,
           clearedThroughSeq: active.clearedThroughSeq,
           clearedThroughMessageId: active.clearedThroughMessageId,
           clearedThroughToolCallId: active.clearedThroughToolCallId,
