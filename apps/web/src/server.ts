@@ -49,7 +49,9 @@ export default {
           await backupRequest(env, request, async () => (await getSession(request.headers, false))?.userId ?? null),
         );
       }
-      if (env.BACKUPS && (pathname.startsWith("/api/") || pathname === "/mcp")) await waitForCopy(env);
+      // Each check reads R2, so reads do not wait. A write that passes makes the copy fail its comparison.
+      if (env.BACKUPS && request.method !== "GET" && (pathname.startsWith("/api/") || pathname === "/mcp"))
+        await waitForCopy(env);
       if (pathname === "/api/setup" && env.OWNER_SETUP) return withSecurityHeaders(request, await ownerSetup(request));
       if (pathname === "/setup" && !env.OWNER_SETUP) return withSecurityHeaders(request, errorDocument(404, request));
       if (env.OWNER_SETUP) {

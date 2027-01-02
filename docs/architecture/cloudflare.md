@@ -441,8 +441,10 @@ The manifest records the installation, release, migration, local date, counts an
 The digest covers each part in order, including its header and bytes.
 The Worker opens the parts again and checks their names, counts and digest.
 Only a checked copy counts towards the last seven. Each copy has its own files.
+Each run removes older copies and the parts that a crash left.
 
 Use Workers Paid for large backups. Each attempt has a 14-minute deadline.
+One run has 10,000 requests to Cloudflare services by default. A server with about 3,000 files reaches this limit.
 A limit error stops the attempt. Check the last successful date after a failure.
 Seven copies of 1 GB use about 7 GB plus headers and records.
 At [R2 Standard rates](https://developers.cloudflare.com/r2/pricing/), 7 GB costs about US$0.105 per month before allowances.

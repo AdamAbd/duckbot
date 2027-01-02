@@ -1,4 +1,4 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { FakeR2 } from "../../../../../packages/harness/src/testing/fake-r2";
 import { createArchive, checked, verify, type Part } from "./archive";
 
@@ -39,6 +39,22 @@ it("retains seven checked copies only within this installation", async () => {
   for (let i = 0; i < 9; i++) await createArchive(bucket as never, identity, source());
   expect(await checked(bucket as never, identity.installationId)).toHaveLength(7);
   await verify(bucket as never, other);
+});
+it("removes old and unfinished parts, also when an old copy is damaged", async () => {
+  let now = 1_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
+  const bucket = new FakeR2();
+  const parts = "v1/" + identity.installationId + "/parts/";
+  const first = await createArchive(bucket as never, identity, source());
+  bucket.objects.delete(parts + first.id + "/0000000000");
+  await bucket.put(parts + crypto.randomUUID() + "/0000000000", "left by a crash");
+  for (let i = 0; i < 8; i++) await createArchive(bucket as never, identity, source());
+  const copies = await checked(bucket as never, identity.installationId);
+  expect(copies).toHaveLength(7);
+  expect(copies.map((copy) => copy.id)).not.toContain(first.id);
+  const ids = [...bucket.objects.keys()].filter((key) => key.startsWith(parts)).map((key) => key.split("/")[3]);
+  expect(new Set(ids)).toEqual(new Set(copies.map((copy) => copy.id)));
+  clock.mockRestore();
 });
 
 it("checks the bytes of each file range and the counts in the manifest", async () => {

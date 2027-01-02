@@ -85,6 +85,23 @@ export async function checked(bucket: R2Bucket, installation: string) {
   }
   return copies.sort((a, b) => b.created - a.created);
 }
+// Keep seven checked copies. Also remove the parts of a copy that a crash left without a marker.
+async function prune(bucket: R2Bucket, installation: string) {
+  const copies = await checked(bucket, installation);
+  for (const old of copies.slice(7)) await bucket.delete(marker(old));
+  const keep = new Set(copies.slice(0, 7).map((m) => m.id));
+  const path = root(installation) + "parts/";
+  let old: string[] = [];
+  for await (const key of keys(bucket, path)) {
+    if (keep.has(key.slice(path.length).split("/")[0]!)) continue;
+    old.push(key);
+    if (old.length === 500) {
+      await bucket.delete(old);
+      old = [];
+    }
+  }
+  if (old.length) await bucket.delete(old);
+}
 function count(counts: Record<string, number>, part: Part) {
   const key = "rows" in part ? part.store + "/" + part.name : "R2";
   counts[key] = (counts[key] ?? 0) + ("rows" in part ? part.rows.length : Number(part.offset === 0));
@@ -125,6 +142,7 @@ export async function createArchive(
     counts: {},
     uncertainActions: "reconcile",
   };
+  await prune(bucket, m.installationId);
   let batch: string[] = [];
   let size = 0;
   async function write(raw: Buffer) {
@@ -174,12 +192,7 @@ export async function createArchive(
   // A lost response to publication must never cause cleanup of a published copy.
   await validate();
   await bucket.put(marker(m), JSON.stringify(m));
-  const copies = await checked(bucket, m.installationId);
-  for (const old of copies.slice(7)) {
-    if (old.id === m.id) continue;
-    await verify(bucket, old);
-    await bucket.delete(marker(old));
-    for (let i = 0; i < old.parts; i++) await bucket.delete(prefix(old) + numberKey(i));
-  }
+  // The next backup prunes again, so a failure here does not fail a published copy.
+  await prune(bucket, m.installationId).catch(() => {});
   return m;
 }
