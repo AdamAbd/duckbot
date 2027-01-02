@@ -1,4 +1,4 @@
-import { ApiError, useApiClient, usePasswordResetAvailable, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
+import { ApiError, useApiClient, usePasswordRecovery, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
 import { AuthCard, AuthLayout, PLATFORM, type AuthFieldErrors, type AuthFormValues } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -135,13 +135,15 @@ export function useAuthController(mode: Mode) {
     }
   };
 
-  const enabled = config.socialProviders;
+  const recovery = usePasswordRecovery();
+  const enabled = recovery?.owner ? [] : config.socialProviders;
   const failed = mutation.error ?? oauth.error;
   const errors = failed ? authErrorText(mode, failed) : {};
-  const canReset = usePasswordResetAvailable();
+  const canReset = recovery?.available;
   const switchTo = mode === "sign-in" ? "/sign-up" : "/sign-in";
   return {
     mode,
+    owner: recovery?.owner,
     status: mutation.isPending || mutation.isSuccess || oauth.pending ? ("submitting" as const) : ("idle" as const),
     error: socialError ?? errors.error,
     fieldErrors: errors.fieldErrors,
@@ -164,18 +166,29 @@ function AuthScreen({ mode }: { mode: Mode }) {
   if ((PLATFORM as string) === "native") return <WelcomeScreen auth={auth} />;
   return (
     <AuthLayout server={config.authServer?.(auth.status === "submitting" || !!auth.pendingProvider)}>
-      <AuthCard
-        mode={mode}
-        status={auth.status}
-        error={auth.error}
-        fieldErrors={auth.fieldErrors}
-        onSubmit={auth.submit}
-        onSwitch={() => auth.switchMode()}
-        onForgot={auth.onForgot}
-        onGoogle={auth.onGoogle}
-        onGitHub={auth.onGitHub}
-        pendingProvider={auth.pendingProvider}
-      />
+      <div className="flex w-panel max-w-full flex-col">
+        <AuthCard
+          mode={mode}
+          status={auth.status}
+          error={auth.error}
+          fieldErrors={auth.fieldErrors}
+          onSubmit={auth.submit}
+          onSwitch={auth.owner ? undefined : () => auth.switchMode()}
+          onForgot={auth.onForgot}
+          onGoogle={auth.onGoogle}
+          onGitHub={auth.onGitHub}
+          pendingProvider={auth.pendingProvider}
+        />
+        {auth.owner ? (
+          <p className="px-6 text-sm text-muted-foreground">
+            Forgot your password? Run <code>npx duckbot code</code> and open{" "}
+            <a className="underline" href="/setup">
+              Setup
+            </a>
+            .
+          </p>
+        ) : null}
+      </div>
     </AuthLayout>
   );
 }

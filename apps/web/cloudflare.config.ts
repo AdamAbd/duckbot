@@ -165,6 +165,7 @@ export default defineConfig(({ mode }) => {
         AI_GATEWAY_URL: e2eVar(process.env.AI_GATEWAY_URL ?? ""),
         // Dev and E2E: empty = only the snapshot, so a test never needs the network.
         MODEL_CATALOG_URL: e2eVar(isProduction ? MODEL_CATALOG_URL.trim() : local("MODEL_CATALOG_URL")),
+        ...(!isProduction && local("OWNER_SETUP") === "pending" ? { OWNER_SETUP: bindings.text("pending") } : {}),
         BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
         TRUSTED_ORIGINS: e2eVar(
