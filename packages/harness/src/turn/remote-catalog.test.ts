@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { MODEL_CATALOG, ModelCatalogFile, supportedEfforts } from "@duckbot/domain";
+import { MODEL_CATALOG, ModelCatalogFile, modelMaxInput, supportedEfforts } from "@duckbot/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { MODEL_CATALOG_CHECK_KEY, MODEL_CATALOG_KEY, readModelCatalog } from "./remote-catalog";
 
@@ -172,5 +172,21 @@ describe("remote Model catalog", () => {
     const text = readFileSync(path, "utf8");
     expect(ModelCatalogFile.safeParse(JSON.parse(text)).success).toBe(true);
     expect(text.length).toBeLessThan(256 * 1024);
+  });
+
+  it("keeps working with old cached KV data that has no token limits or release dates", async () => {
+    store.set(
+      MODEL_CATALOG_KEY,
+      JSON.stringify({
+        url: URL_A,
+        file: { version: 1, models: { "openai/gpt-5.4": { effort: null } } },
+      }),
+    );
+    store.set(MODEL_CATALOG_CHECK_KEY, URL_A);
+    const catalog = await read();
+    expect(supportedEfforts({ vendor: "openai", model: "gpt-5.4" }, catalog)).toEqual([]);
+    // Snapshot token limits and release date survive field-by-field merge over old KV cache.
+    expect(modelMaxInput({ vendor: "openai", model: "gpt-5.4" }, catalog)).toBe(922_000);
+    expect(catalog["openai/gpt-5.4"]?.released).toBe("2026-03-05");
   });
 });

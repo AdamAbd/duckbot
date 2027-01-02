@@ -3,7 +3,7 @@ import { AppCategory, AppConnectionType } from "./app-catalog";
 import { Effort, ModelVendor } from "./brain";
 import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
-import { OptionalModelType } from "./model-catalog";
+import { OptionalModelType, OptionalReleaseDate, OptionalTokenLimit } from "./model-catalog";
 import { CatalogSkill, CatalogCheck } from "./skill-catalog";
 import { ActionClass } from "./policy";
 import { CHOOSE_ACCOUNT_TOOL } from "./proactivity";
@@ -744,6 +744,11 @@ export const VendorModel = z.object({
   type: OptionalModelType,
   /** The levels that the User selected. Only for a Model of a custom provider. */
   effort: z.array(Effort).optional().catch(undefined),
+  /** Token limits and release date from the live list of the vendor. */
+  contextWindow: OptionalTokenLimit,
+  maxInput: OptionalTokenLimit,
+  maxOutput: OptionalTokenLimit,
+  released: OptionalReleaseDate,
 });
 export type VendorModel = z.infer<typeof VendorModel>;
 
