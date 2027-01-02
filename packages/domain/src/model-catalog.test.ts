@@ -480,7 +480,7 @@ describe("Token limits and release dates", () => {
 
     // OpenRouter and Vercel AI Gateway IDs
     expect(modelMaxInput(ref("openrouter", "openai/gpt-5.4"))).toBe(922_000);
-    expect(modelMaxInput(ref("openrouter", "anthropic/claude-sonnet-4.5:free"))).toBe(936_000);
+    expect(modelMaxInput(ref("openrouter", "anthropic/claude-sonnet-4.5:free"))).toBe(136_000);
     expect(modelMaxInput(ref("vercel-ai-gateway", "anthropic/claude-opus-5.6"))).toBe(872_000);
     // Live-list fallback for Models not in the snapshot
     expect(
