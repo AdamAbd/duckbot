@@ -19,7 +19,9 @@ export function PairingCode({
   const id = useId();
   return (
     <div data-slot="pairing-code" className={cn("flex w-full flex-col gap-2", className)}>
-      <Label htmlFor={id}>Pairing code</Label>
+      <Label className="leading-5" htmlFor={id}>
+        Pairing code
+      </Label>
       <InputOTP
         id={id}
         autoFocus={autoFocus}
@@ -32,7 +34,7 @@ export function PairingCode({
           event.preventDefault();
           if (!event.repeat) onSubmit();
         }}
-        containerClassName="w-full justify-between gap-1"
+        containerClassName="min-h-11 w-full justify-between gap-1 has-disabled:opacity-100"
         maxLength={PAIRING_CODE_LENGTH}
         value={value}
         onChange={(v) => onChange?.(v.toUpperCase())}

@@ -3,17 +3,21 @@ const { deploy } = require("./release.cjs");
 const { spawnSync } = require("node:child_process");
 const { version } = require("./package.json");
 
-// Add each binary as an optional dependency when its first command ships.
 function startBridge(system, args) {
-  if (system !== "linux-x64") return { error: "The Bridge does not support this system." };
+  if (args.length !== 1) return { error: "Usage: duckbot " + args[0] };
+  if (system !== "linux-x64" && system !== "linux-arm64") return { error: "The Bridge does not support this system." };
 
   let binary;
   try {
-    binary = require.resolve("@duckbot/bridge-linux-x64/bin/duckbot-bridge");
+    binary = require.resolve("@duckbot/bridge-" + system + "/bin/duckbot-bridge");
   } catch {
     return { error: "The Bridge binary is not installed." };
   }
-  const { status } = spawnSync(binary, args, { stdio: "inherit" });
+  const root = process.getuid?.() === 0;
+  const { status } = root
+    ? spawnSync(binary, args, { stdio: "inherit" })
+    : spawnSync("/usr/bin/sudo", ["--", binary, ...args], { stdio: "inherit" });
+  if (!root && status === null) return { error: "The Bridge needs administrator rights and sudo." };
   return status === null ? { error: "The Bridge could not run." } : { status };
 }
 
@@ -28,7 +32,7 @@ function startBridge(system, args) {
 async function run(
   argv,
   installer = new Map([["deploy", deploy]]),
-  bridge = new Set(),
+  bridge = new Set(["pair", "status", "unpair"]),
   system = `${process.platform}-${process.arch}`,
 ) {
   if (installer.has("unpair") || bridge.has("remove") || [...bridge].some((name) => installer.has(name))) {

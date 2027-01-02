@@ -38,6 +38,53 @@ flowchart LR
 
 Signing in on Desktop already proves User identity. Steps 2 and 3 can complete automatically for the current machine, keeping the 8-character code as fallback.
 
+### Linux server
+
+1. Open Settings → Computers → Add a desktop → Command line → Set up.
+2. Run `npx duckbot pair` in a terminal on the server. Use a trusted package.
+3. Enter the HTTPS address of your Duck Bot installation. Type the code in Settings.
+4. Keep the command open. After you stop it, use the same command to connect again.
+
+The launcher runs `/usr/bin/sudo -- <absolute-binary-path> pair`, `status` or `unpair`. Only the Linux binary needs administrator rights.
+Do not run npm with sudo. Do not add a sudo rule for a package in a writable directory.
+An administrator can run the binary directly.
+The binary uses `/usr/sbin/useradd --system --user-group --home-dir /var/lib/duckbot --no-create-home --shell /usr/sbin/nologin duckbot-bridge`.
+It uses the same command with `/nonexistent` and `duckbot-run` for Runs.
+It records both account IDs and group IDs in `/var/lib/duckbot-accounts`. Only root can change this file.
+It creates `/var/lib/duckbot` with mode `0700` and sets its owner to `duckbot-bridge`.
+All three commands check the account IDs, group IDs and directory.
+The binary removes supplementary groups and switches to `duckbot-bridge` before network or key access.
+It installs no sudo rule or privileged executable. The Bridge accepts no Run until the separate Run launcher is available.
+The service account uses its system keyring. Without a keyring, it creates the key file with mode `0600`.
+Administrators can read this file. Exclude the directory from backups.
+
+The command shows the Pairing code only on the terminal. Do not record this terminal.
+Use `npx duckbot status` for the connection. Exit codes are 0 for online, 2 for offline and 1 for errors.
+Use `npx duckbot unpair` to remove local keys and folders, even offline. Remove the Desktop in Settings to revoke access.
+For full removal, stop the command and run these commands after Unpair.
+Use them only for accounts and data that Duck Bot created.
+
+```sh
+sudo userdel duckbot-run
+sudo userdel duckbot-bridge
+sudo rm -r -- /var/lib/duckbot /var/lib/duckbot-accounts
+```
+
+### Linux release check
+
+Build on Linux x64 and arm64 with OpenSSL and the signed server release files in `packages/cli/dist`.
+Run these commands from the repository root. Use an empty output path on each host.
+
+```sh
+cargo build --release --manifest-path packages/bridge/Cargo.toml --bin duckbot-bridge
+node packages/cli/bridge-package.cjs "$VERSION" packages/bridge/target/release/duckbot-bridge "$OUT"
+(cd "$OUT/binary" && npm pack --ignore-scripts)
+(cd "$OUT/cli" && npm pack --ignore-scripts)
+```
+
+The staged CLI pins both optional packages to the same version. The CLI stays private until the owner approves release.
+The owner must release both native packages before the CLI. No install script runs.
+
 ## Desktop sleep
 
 On Linux, the Bridge listens for `PrepareForSleep` from systemd-logind. It requests a delay lock to send the sleep report.
@@ -108,7 +155,7 @@ Duck Bot protects Bridge data in these ways:
 
 - **Transport encryption:** Web, Desktop, and mobile Surfaces must connect to the Worker over HTTPS and WSS. The Desktop daemon must connect to `DesktopRelay` DO over WSS only.
 - **Closed command protocol:** The daemon accepts only allowlisted commands and folders that the User allows in the Desktop app.
-- **Device authentication:** Each Desktop authenticates its outbound WebSocket with an Ed25519 private key stored in the macOS Keychain via Rust `keyring`. Directly after a login, the Keychain can be locked. The daemon then keeps the Pairing and tries again for about eight minutes.
+- **Device authentication:** Each Desktop signs a challenge with its Ed25519 device key. See [Linux server](#linux-server) for storage without a keyring. Directly after a login, the Keychain can be locked. The daemon then keeps the Pairing and tries again for about eight minutes.
 - **Vault Secret isolation:** Built-in Vault encrypts Secrets at rest in `UserHub` DO SQLite using a master key in Cloudflare Secrets Store. Secret values never enter prompts, chat messages, Memory, or logs, and the harness redacts them from tool output.
 - **Local Coding Agent logins:** The Bridge never reads, copies, or transmits Coding Agent login tokens from the Desktop.
 

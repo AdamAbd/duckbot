@@ -23,7 +23,7 @@ import {
   visibleAgents,
   type DesktopRelay,
 } from "@duckbot/harness";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { isAccountStopped } from "./account-deletion";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
@@ -145,25 +145,30 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
   const fail = () => apiError("invalid_code", "This code is not valid");
   if (!isPairingCode(rawCode)) return fail();
   const code = normalizePairingCode(rawCode);
+  const table = schema.desktopPairings;
+  const hash = await sha256Hex(code);
+  const now = new Date();
+  // Claim once before registration, even when two different Users confirm at the same time.
   const row = await db
-    .select()
-    .from(schema.desktopPairings)
-    .where(eq(schema.desktopPairings.codeHash, await sha256Hex(code)))
+    .update(table)
+    .set({ userId, confirmedAt: now })
+    .where(and(eq(table.codeHash, hash), isNull(table.confirmedAt), gt(table.expiresAt, now)))
+    .returning()
     .get();
-  if (!row || row.confirmedAt) return fail();
+  if (!row) {
+    const expired = await db.select({ confirmed: table.confirmedAt }).from(table).where(eq(table.codeHash, hash)).get();
+    if (!expired || expired.confirmed) return fail();
+    await relay.forgetPairingTry(attempt.id);
+    return apiError("expired_code", "This code expired");
+  }
   await relay.forgetPairingTry(attempt.id);
-  if (row.expiresAt.getTime() <= Date.now()) return apiError("expired_code", "This code expired");
   const { desktopId } = await registerDesktop(userId, {
     publicKey: row.publicKey,
     name: row.name,
     platform: row.platform,
     appVersion: row.appVersion,
   });
-  await db
-    .update(schema.desktopPairings)
-    .set({ userId, desktopId, confirmedAt: new Date() })
-    .where(eq(schema.desktopPairings.id, row.id))
-    .run();
+  await db.update(schema.desktopPairings).set({ desktopId }).where(eq(schema.desktopPairings.id, row.id)).run();
   const desktop = await desktopView(userId, desktopId);
   return desktop ? json({ desktop }) : apiError("not_found", "Not found");
 }

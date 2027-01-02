@@ -202,7 +202,14 @@ it("opens Pairing from Add a desktop and keeps paired computers compact (#370)",
     </Providers>,
   );
   fireEvent.click(await screen.findByRole("button", { name: /Add a desktop/ }));
-  expect(onPair).toHaveBeenCalledOnce();
+  expect(screen.getByText("For a server with no screen")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+  expect(screen.getByText("npx duckbot pair")).toBeTruthy();
+  expect(screen.getByText("The code works for 10 minutes.")).toBeTruthy();
+  expect(screen.getByLabelText("Pairing code")).toBeTruthy();
+  expect(onPair).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Pairing code")).toBeNull());
   expect(screen.getByText("Install Duck Bot Desktop or the command line.")).toBeTruthy();
   expect(screen.queryByText("Folder access")).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove Studio" })).toBeNull();

@@ -38,7 +38,7 @@ describe("Computers and Coding Agents", () => {
   it("saves the empty page and Pairing", async () => {
     await s.shoot("06-computers-and-coding-agents", "computers-empty", {
       path: settings("computers"),
-      ready: hasText("No Desktop yet"),
+      ready: hasText("Use command line"),
     });
     await s.shoot("06-computers-and-coding-agents", "pair-desktop", {
       path: settings("computers&pair=desktop"),

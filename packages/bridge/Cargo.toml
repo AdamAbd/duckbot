@@ -39,3 +39,8 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # systemd-logind sleep notifications.
 zbus = "5.19"
+keyring = "4.2"
+
+[[example]]
+name = "server_relay"
+required-features = ["fake-relay"]

@@ -859,7 +859,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
-      ["G6-computers", "?settings=computers", "No Desktop yet"],
+      ["G6-computers", "?settings=computers", "Use command line"],
       ["G7-usage", "?settings=usage", "No limits yet"],
       ["G9-settings-notifications", "?settings=notifications", "Tell me about"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],

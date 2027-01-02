@@ -4,7 +4,7 @@ This document is the wire contract between the `DesktopRelay` Durable Object and
 
 - **Status:** Frozen on 2026-12-11. Do not edit the sections above "Changes". Add a dated entry in "Changes" for each change.
 - **Zod mirror:** `packages/domain/src/bridge.ts` (`@duckbot/domain`). The Zod schemas and this document must agree. If they disagree, this document is correct.
-- **Rust mirror:** `apps/desktop/src-tauri/src/bridge/protocol.rs`.
+- **Rust mirror:** `packages/bridge/src/protocol.rs`.
 - **Protocol versions:** `1` and `2`.
 
 ## 1. Topology
@@ -56,6 +56,10 @@ If the same User already paired the same `publicKey`, the server returns `200` w
 
 ### 3.3 Pairing Code (fallback)
 
+The Linux command line Bridge uses this flow without a session. The Desktop generates the Ed25519 key locally.
+It sends the host name and `linux`. It shows the code only on the terminal.
+The server uses protocol version 2. Pairing grants no folder access, screen control or device trust.
+
 1. Daemon: `POST /api/desktops/pairing` (no auth). Body as in 3.2. Response `201`:
 
    ```json
@@ -63,7 +67,7 @@ If the same User already paired the same `publicKey`, the server returns `200` w
    ```
 
    The code is single-use and expires after **10 minutes**. The server keeps only the SHA-256 hash of the code.
-2. The Desktop shows the code. The User types it on web (`?settings=computers&pair=desktop`).
+2. The Desktop shows the code. The User types it in Settings on web, Desktop or mobile.
 3. Web: `POST /api/desktops/pairing/confirm` with the web session. Body `{ "code": "ABCD-2345" }`. Response `200` `{ "desktop": DesktopSummary }`. Errors: `invalid_code` (400), `expired_code` (410), `rate_limited` (429; 5 wrong codes per User in 10 minutes). With `rate_limited`, `error.retryAfterSeconds` gives the wait time. A correct code and an expired code do not count.
 4. Daemon: `GET /api/desktops/pairing/<pairingId>` every `pollAfterMs`. Response `200`:
 
