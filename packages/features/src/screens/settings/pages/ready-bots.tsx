@@ -7,7 +7,6 @@ import {
   CatalogStrip,
   DuckAvatar,
   Icon,
-  ListCard,
   ListRow,
   SectionHeader,
   Skeleton,
