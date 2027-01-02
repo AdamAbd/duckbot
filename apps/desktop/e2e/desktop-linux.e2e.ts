@@ -1,3 +1,4 @@
+import { emailLoading } from "../../web/e2e/email-loading";
 import { liveCall, prepareLiveCall } from "../../web/e2e/live-call";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -229,7 +230,8 @@ describe("Linux Desktop SPA E2E", () => {
       browser.js('document.documentElement.classList.remove("dark")');
     };
     const visit = () => browser.js('(location.hash="#/chat/chief-of-staff?settings=email",true)');
-    visit();
+    if (process.env["EMAIL_SHOTS"]) emailLoading(browser, visit, capture);
+    else visit();
     browser.waitText("Cloudflare Email");
     capture("choose");
     browser.clickButton("Connect Resend");

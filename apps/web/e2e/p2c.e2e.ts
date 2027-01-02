@@ -1,3 +1,4 @@
+import { emailLoading } from "./email-loading";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -377,7 +378,16 @@ describe("Email with Resend", () => {
   };
 
   it("refuses a sending-only key and keeps the operator address", () => {
-    page();
+    if (SHOTS) {
+      a.open(`${servers.webUrl}/chat/${COS}`);
+      a.waitFor(`!!document.querySelector('[contenteditable=true]')`);
+      emailLoading(
+        a,
+        () =>
+          a.js('(history.pushState({},"","?settings=email"),window.dispatchEvent(new PopStateEvent("popstate")),true)'),
+        capture,
+      );
+    } else page();
     a.waitText("Cloudflare Email");
     capture("choose");
     a.clickButton("Connect Resend");

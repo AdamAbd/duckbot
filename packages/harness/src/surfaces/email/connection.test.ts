@@ -54,6 +54,16 @@ it("keeps verification on the server, stops after verification and refuses a sec
   expect(calls).toBe(before);
   await expect(bob.change(input)).rejects.toThrow("already connected");
   expect(await bob.view()).toBeUndefined();
+  const mail = {
+    from: { email: "bot@mail.example.com", name: "Bot" },
+    to: "friend@example.org",
+    subject: "Report",
+    text: "Hello",
+    headers: {},
+  };
+  await expect(bob.send(mail, "call-1")).rejects.toThrow();
+  await bob.change({ action: "disconnect" });
+  expect((await alice.view())?.status).toBe("verified");
   await alice.change({ action: "disconnect" });
   expect((await alice.view())?.status).toBe("disconnected");
   const removed = calls;
@@ -87,4 +97,35 @@ it("ends automatic checks after twelve attempts even when DNS never changes", as
   for (let i = 0; i < 15; i++) await service.tick("dns", i);
   expect(delays).toEqual([30, 60, 120, 240, 480, 960, 1800, 3600, 7200, 14400, 28800, 43200]);
   expect((await service.view())?.status).toBe("failed");
+});
+
+it("never saves a sending-only key or leaks a reflected key", async () => {
+  let writes = 0;
+  let seals = 0;
+  let reflected = false;
+  const service = new ResendConnection({
+    read: async () => undefined,
+    write: async () => {
+      writes++;
+    },
+    seal: async () => {
+      seals++;
+      return {} as SealedSecret;
+    },
+    open: async () => {
+      throw new Error("No key");
+    },
+    claim: async () => true,
+    schedule: async () => {},
+    transport: (async () =>
+      reflected
+        ? Response.json({ data: [], message: "re_example_only" })
+        : Response.json({ name: "restricted_api_key", message: "re_example_only" }, { status: 401 })) as typeof fetch,
+  });
+  const connect = () => service.change({ action: "connect", key: "re_example_only", domain: "mail.example.com" });
+  await expect(connect()).rejects.toThrow(/^This key can only send. Make a key with Full access\.$/);
+  reflected = true;
+  await expect(connect()).rejects.toThrow(/^Could not connect to Resend. Try again\.$/);
+  expect(seals).toBe(0);
+  expect(writes).toBe(0);
 });

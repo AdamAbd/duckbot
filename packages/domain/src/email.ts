@@ -2,10 +2,9 @@ import { z } from "zod";
 import { Id, Timestamp } from "./ids";
 
 /**
- * Phase 2 M8 Email Surface (roadmap phase-2.md "Email"). Inbound mail arrives through one
- * Cloudflare Email Routing catch-all rule. Each Bot has one address `<bot>.<handle>@<domain>`.
- * Outbound mail always uses Action Class `send` (send-preview Approval card). Email is the only
- * BYOK exception (ADR 0007). Pure rules only: the harness parses MIME and talks to D1.
+ * Incoming email uses the operator domain until M47-3.
+ * Resend sends from the Bot slug on the verified User domain (ADR 0016).
+ * Each send needs an Approval.
  */
 
 /** Largest body text (characters) a Bot reads from one email. */
@@ -74,7 +73,7 @@ export const EmailConnection = z.object({
 });
 export type EmailConnection = z.infer<typeof EmailConnection>;
 
-/** `GET /api/email`. `configured` is false until the owner sets `EMAIL_DOMAIN`. */
+/** `GET /api/email`. A verified connection or an operator address can send. */
 export const EmailSettingsView = z.object({
   connection: EmailConnection.optional(),
   configured: z.boolean(),

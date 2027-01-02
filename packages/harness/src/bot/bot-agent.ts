@@ -2031,9 +2031,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     const asked = store.get(id);
     if (asked?.runId && this.isLiveTurn(asked.runId) && (answer.editedArgs !== undefined || answer.fromNotification))
       throw codedError("conflict", "Answer the original card in Duck Bot.");
-    if (approved && asked?.toolName === "send_email" && answer.editedArgs !== undefined) {
+    if (approved && asked?.status === "pending" && asked.toolName === "send_email") {
       const original = asked.input as { from?: string };
-      answer = { editedArgs: { ...SendEmailInput.parse(answer.editedArgs), from: original.from } };
+      const from = await this.emailFrom();
+      if (!from || original?.from !== from)
+        throw codedError("conflict", "The sender changed or is unavailable. Check Email in Settings.");
+      if (answer.editedArgs !== undefined)
+        answer = { editedArgs: { ...SendEmailInput.parse(answer.editedArgs), from } };
     }
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
@@ -2835,6 +2839,17 @@ export class BotAgent extends Agent<HarnessEnv> {
     };
   }
 
+  private async emailFrom() {
+    const store = new EmailStore(this.env.DB);
+    const bot = await store.bot(this.ids.userId, { id: this.ids.botId });
+    if (!bot) return null;
+    const current = await (await this.hub()).emailConnection();
+    if (current) return current.status === "verified" ? bot.slug + "@" + current.domain : null;
+    const domain = emailConfig(this.env).domain;
+    const handle = await store.handleOf(this.ids.userId);
+    return handle && domain ? botEmailAddress(bot.slug, handle, domain) : null;
+  }
+
   /** Tools for one turn. The Policy Gate (in `runTurn`) decides what the Model may use. */
   protected async buildTools(
     settings: BotSettings,
@@ -2938,13 +2953,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const store = new EmailStore(this.env.DB);
       tools.push(
         ...emailTools({
-          from: async () => {
-            const bot = await store.bot(this.ids.userId, { id: this.ids.botId });
-            const handle = await store.handleOf(this.ids.userId);
-            const current = await hub.emailConnection();
-            if (!bot || !handle || (current && current.status !== "verified")) return "Check Email in Settings";
-            return current ? bot.slug + "@" + current.domain : botEmailAddress(bot.slug, handle, email.domain);
-          },
+          from: async () => (await this.emailFrom()) ?? "Check Email in Settings",
           failed: async (result, ctx) => {
             await (
               await this.hub()

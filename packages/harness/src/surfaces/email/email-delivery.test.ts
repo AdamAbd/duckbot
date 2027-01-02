@@ -521,16 +521,21 @@ it.each([true, false])("uses the approved Bot address and never falls back when 
   const [card] = await bot.listApprovals("pending");
   expect(card?.input).toMatchObject({ ...input, from: "bot-a@mail.example.com" });
   expect(w.sendResend).not.toHaveBeenCalled();
-  if (!connected) w.connection = { domain: "", status: "disconnected", records: [] };
+  if (!connected) {
+    w.connection = { domain: "", status: "disconnected", records: [] };
+    await expect(bot.resolveApproval(card!.id, true)).rejects.toThrow("Check Email in Settings");
+    expect(operator).not.toHaveBeenCalled();
+    expect(w.sendResend).not.toHaveBeenCalled();
+    return;
+  }
   await bot.resolveApproval(card!.id, true);
   await vi.waitFor(() => expect(w.turns("bot_a").length).toBe(2));
-  if (connected)
-    await vi.waitFor(() =>
-      expect(w.sendResend).toHaveBeenCalledWith(
-        expect.objectContaining({ from: { email: "bot-a@mail.example.com", name: "Same name" } }),
-        expect.any(String),
-      ),
-    );
-  else expect(w.sendResend).not.toHaveBeenCalled();
+  await vi.waitFor(() =>
+    expect(w.sendResend).toHaveBeenCalledWith(
+      expect.objectContaining({ from: { email: "bot-a@mail.example.com", name: "Same name" } }),
+      expect.any(String),
+    ),
+  );
+
   expect(operator).not.toHaveBeenCalled();
 });

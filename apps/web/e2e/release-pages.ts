@@ -20,7 +20,7 @@ export const RELEASE_PAGES = [
   { id: "12-profile", path: `${chat}?panel=profile`, ready: hasText("Works with") },
   { id: "13-notifications", path: settings("notifications"), ready: hasText("Approvals, Secret requests") },
   { id: "14-not-found", path: "/no-such-page", ready: hasText("404") },
-  { id: "17-email", path: settings("account"), ready: hasText("Allowed senders") },
+  { id: "17-email", path: settings("email"), ready: hasText("Who can email your Bots") },
   { id: "18-usage", path: settings("usage"), ready: hasText("Limits") },
   { id: "19-add-skill", path: settings("skills&add=skill"), ready: hasText("From a GitHub link") },
   { id: "21-voice", path: settings("models&show=advanced"), ready: hasText("Transcription model") },
