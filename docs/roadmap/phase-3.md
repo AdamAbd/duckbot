@@ -22,9 +22,16 @@ Read [Decisions](#decisions) and [Delivery sequence](#delivery-sequence) first. 
 | Existing architecture | Keep Better Auth, the Agents SDK host and the TanStack AI loop | [ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md) stays valid |
 | Second provider | Keep it in preview | No trial tested production data or a live Model |
 
-### Closed decision
+### Closed decisions
 
 **OD-8.2, 24 December 2026:** The installer uses the command line only. `npx duckbot` installs, updates, restores, and removes Duck Bot. The web page `/setup` does the owner setup. Settings → Account → `Server` shows the version, the backups, and the commands. There is no deploy button and no hosted installer.
+
+**Owner decisions of 2 January 2027**
+
+- OD-8.1, option B. M10 supplies Web Push only. M25 adds Android push.
+- OD-8.3, option B. M11 supplies Vault master key recovery only. It cannot rotate the master key.
+- M9 to M11 and M38 use the npm package `duckbot`.
+- If a Vectorize permission is missing, `deploy` must name the permission and stop before it makes a change.
 
 ### Open decisions
 
@@ -32,15 +39,11 @@ The owner must select one option for each item. The plan does not select an opti
 
 | ID | Open decision | Options | Decide before |
 |---|---|---|---|
-| OD-8.1 | Android push in the first release | **A.** Release M10 and the Push Relay in M25 together. **B.** M10 ships with Web Push only, and M25 adds Android push | M10 starts |
-| OD-8.3 | Vault master key rotation | **A.** Add rotation in M11. **B.** Supply key recovery only, and document the limit | M11 starts |
 | OD-8.4 | Second runtime | **A.** OpenOrange. **B.** Rivet Actors with Neon. **C.** PostgreSQL with a separate worker. **D.** Stop after M11 | The M12 Architecture Decision Record (ADR) |
 | OD-8.5 | Permitted data loss and recovery time on one server | **A.** Periodic backups. **B.** Incremental snapshots. **C.** A journal that confirms each write | The M12 recovery test |
 
 Evidence for each open decision:
 
-- OD-8.1: Only the operator Worker can send Android push now. Web Push can use separate keys for each installation.
-- OD-8.3: The Vault encrypts each Secret with its own data key. One master key wraps all data keys.
 - OD-8.4: See [runtime options](#runtime-options-for-m12). Each option needs an approved ADR before a port.
 - OD-8.5: See [trial results](#trial-results). The trials measured the data loss of each option.
 
@@ -54,11 +57,11 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Server address | Desktop and mobile contain one fixed production address. The Desktop content security policy permits only that remote address | Select the address at runtime. Permit only the selected origin | M10 |
 | Resource names | The Worker, D1 and Vectorize names are fixed: `duckbot-web`, `duckbot` and `duckbot-memory` | Use names for each installation. Keep existing names on upgrades | M9 |
 | Durable Object classes | The Worker exports five classes: BotAgent, UserHub, DesktopRelay, GroupDO and ChannelDO | Check all five classes | M9 |
-| Memory index | Production always declares Vectorize. The code can use the SQLite index in BotAgent without it | Make the Vectorize binding optional | M9 |
+| Memory index | Production always declares Vectorize. The code can use the SQLite index in BotAgent without it | Check Vectorize permissions before installation | M9 |
 | Android push | Firebase Cloud Messaging (FCM) uses the fixed project `duck-bot-a2a70`. Production always declares its bindings | Make the FCM bindings optional. Use the Push Relay | M10 and M25 |
 | Web Push | Production declares three VAPID Secrets. Web Push stays off without the two keys | Create one key pair for each installation | M10 |
 | Registration | Any person can register with an email and password. A reset link by email works if the server has an email sender ([M41](./phase-3-account.md), #218) | Permit one owner only. Supply an owner recovery procedure | M10 |
-| Vault master key | No code rotates `VAULT_MASTER_KEY` | Supply key recovery. See OD-8.3 for rotation | M10 and M11 |
+| Vault master key | No code rotates `VAULT_MASTER_KEY` | Supply key recovery only | M10 and M11 |
 | Coding Agent Policy check | A KV read error or an invalid value stops new Runs. Commit `62bc666` repaired EG-05 | None | Done |
 | Health check | `/api/health` reports the release, migrations, bindings, Web Push and Email | Check the installation before you connect | M10 |
 | Export and deletion | No account export or account deletion exists | Add export and restore for the owner. [M42](./phase-3-account.md) adds the data download and account deletion for the User | M11 and M42 |
@@ -97,8 +100,8 @@ Rules of the design:
 | Milestone | Result for the User | Depends on |
 |---|---|---|
 | M9 | The User sees what an installation needs before any change | Phase 2 |
-| M10 | The User owns a working installation and reaches it from each app | M9, M34, all EG items and OD-8.1 |
-| M11 | The User can update, recover and remove the installation safely | M10 and OD-8.3 |
+| M10 | The User owns a working installation and reaches it from each app | M9, M34 and all EG items |
+| M11 | The User can update, recover and remove the installation safely | M10 |
 | M12 | The User can test Duck Bot on a second provider in preview | M11, OD-8.4 and OD-8.5 |
 
 ### M9 — Check the account and release
@@ -139,8 +142,7 @@ The migration check compares the D1 records with the release journal. It waits a
 The binding check verifies the presence of required resources.
 The `push` and `email` fields report the Web Push and Email Surface configuration. They cannot confirm delivery.
 
-**Dependencies:** M9, [M34](phase-3-apps.md) and OD-8.1. All 12 items from EG-01 to EG-12 must pass before release.
-With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md).
+**Dependencies:** M9 and [M34](phase-3-apps.md). All 12 items from EG-01 to EG-12 must pass before release.
 
 **Scope:**
 
@@ -162,13 +164,13 @@ With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md
 - The test interrupts and resumes each step. It finds zero duplicate resources and zero replaced keys.
 - A Routine runs while the installer is offline.
 - After a server switch, the app sends zero tokens from the previous installation.
-- Push delivery matches the selected option of OD-8.1. Each unavailable push path shows its status.
+- Only Web Push delivers alerts. Each unavailable push path shows its status.
 
 ### M11 — Update, recover and remove
 
 **Result for the User:** A failed update loses no data. The User can remove Duck Bot and see what stays in the account.
 
-**Dependencies:** M10 and OD-8.3. EG-06 and EG-07 protect pending Approvals and Groups across a restart.
+**Dependencies:** M10. EG-06 and EG-07 protect pending Approvals and Groups across a restart.
 
 **Scope:**
 
@@ -187,7 +189,7 @@ With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md
 - A replayed scheduled event causes one external effect or shows a request for reconciliation.
 - The restore test starts zero outbound actions.
 - Disconnect removes installer access and deletes zero User records.
-- Vault recovery matches the selected option of OD-8.3.
+- The User can recover the Vault master key. The instructions explain that M11 cannot rotate it.
 
 ### M12 — Test a second provider
 

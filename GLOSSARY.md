@@ -226,7 +226,7 @@ The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows
 ## Execution Locations
 
 **Desktop**
-The Duck Bot application on the personal machine of the User (for example, `MacBook Pro`). After Pairing, the Desktop runs local Coding Agents on command from any Surface.
+The Duck Bot application on the personal machine of the User (for example, `MacBook Pro`). In M38, a server with the command line Bridge is also a Desktop. After Pairing, the Desktop runs local Coding Agents on command from any Surface.
 *Do not use*: Host, local agent, connector
 
 **Computer**
@@ -234,7 +234,7 @@ A cloud machine owned by the User. Settings lists each Instabox account under `C
 *Do not use*: Sandbox (for Computer), box, VM
 
 **Bridge**
-The cloud Durable Object relay (`DesktopRelay`) and embedded Rust daemon in Tauri that connect cloud Bots to a paired Desktop over an outbound WebSocket.
+The cloud Durable Object relay (`DesktopRelay`) and Rust daemon connect Bots to a paired Desktop through an outbound WebSocket. Tauri embeds the daemon. In [M38](docs/roadmap/phase-3-cli.md), the command line version uses the same Rust crate.
 *Do not use*: Localhost proxy, tunnel
 
 **Trusted Device**
