@@ -48,6 +48,10 @@ The owner closed these decisions on 26 December 2026.
 | OD-10.7 | Groups do not show the Work icon. On mobile, Work and More share one pill. |
 | OD-10.10 | The button and input details are approved with the two changes below. |
 
+### Decision of 2 January 2027
+
+Hide the wave button when the Bot has no Realtime Model.
+
 ### Decisions of 27 December 2026
 
 The owner closed the open questions of 21 tickets. The code has only the changes that say `Done`. If a Figma screen is different, use this table until the screen is corrected.
@@ -125,7 +129,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Ready-made Bots | Not available | The tab `Bots` opens with official Bots in topics. The button `Your 4 Bots` opens `Your Bots`. `Add` makes a copy ([phase-3-ready-made-bots.md](phase-3-ready-made-bots.md)) | M46 |
 | App accounts | Phase 1: one account for each App | Up to 5 named accounts, and a choice for each Bot ([phase-3-apps.md](phase-3-apps.md)) | M35 |
 | Made pictures | A Bot makes up to 4 pictures in one answer, with `Download`, `Copy`, and `Make again`. A picture has a maximum of 20 MB ([chat.md](../architecture/chat.md#made-pictures)) | The same ([phase-3-models.md](phase-3-models.md#rules-for-the-image-model)) | M37 |
-| Composer | Speak to type and the `Read aloud` player on web and Desktop. Mobile has no voice yet | Speak to type, the `Read aloud` player, and a wave button for a live call ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
+| Composer | Speak to type and the `Read aloud` player on web and Desktop. Mobile has no voice yet | Speak to type, the `Read aloud` player, and a wave button for a live call only with a Realtime Model ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
 | Sign-in | Phase 1: Google, GitHub, or email on one server | `Use your own server`, and `Continue with Apple` on iOS ([phase-3-expansion.md](phase-3-expansion.md)) | M25 and M26 |
 | Theme and Time zone | Phase 1: Time zone in `Account`. Phase 2: Theme in `Account` | In `General`, with Theme pictures, `Send with`, and a notice for a different time zone | M23 |
 | Usage | Phase 1: percent used, two sections, and one `Warn me at 80%` switch | Percent left, `Limits` and `Bots` tabs, and a warning for each limit ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) | M23 |

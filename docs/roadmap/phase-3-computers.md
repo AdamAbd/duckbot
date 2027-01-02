@@ -49,9 +49,9 @@ The owner must select one option before the listed milestone starts.
 | ID | Open decision | Options | Needed before |
 |---|---|---|---|
 | OD-9.1 | Does M14 include a terminal on a paired Desktop? | A: Computer only. This document uses this scope. B: Add the Desktop. Protocol v2 then moves to M14. | M14 |
-| OD-9.2 | Which path carries Desktop video and input? | A: WebRTC with a relay that uses Traversal Using Relays around NAT (TURN). The User operates the relay. B: WebRTC without a relay. Some networks then block access. C: Binary frames through `DesktopRelay`. This option needs an encryption design and a cost test. | M16 |
-| OD-9.3 | How does the Bridge survive a capture failure? | A: Run capture in a separate process. B: Change release builds to unwind after a panic. | M16 |
-| OD-9.4 | How fast must a Desktop session end after Bridge loss? | A: Keep the current limit of 90 seconds. B: Add a session heartbeat with a shorter limit, for example 15 seconds. | M16 |
+| OD-9.2 | Which path carries Desktop video and input? | A: WebRTC with a relay that uses Traversal Using Relays around NAT (TURN). The User operates the relay. B: WebRTC without a relay. Some networks then block access. C: Binary frames through `DesktopRelay`. This option needs an encryption design and a cost test. | M16 screen access |
+| OD-9.3 | How does the Bridge survive a capture failure? | A: Run capture in a separate process. B: Change release builds to unwind after a panic. | M16 screen access |
+| OD-9.4 | How fast must a Desktop session end after Bridge loss? | A: Keep the current limit of 90 seconds. B: Add a session heartbeat with a shorter limit, for example 15 seconds. | M16 screen access |
 | OD-9.5 | Which login path does M18 use? | A: Open the system login client outside Duck Bot. Duck Bot then cannot enforce View only. B: Carry the login through Duck Bot after an architecture review. C: Defer M18. | M18 |
 
 ## Milestones
@@ -164,11 +164,15 @@ The output view includes Desktop Runs. Their folder access, shell Approvals and 
 **Result:** The User opens an unlocked Desktop from a trusted phone or laptop without another local prompt.
 The operating system can still require a local prompt.
 
-**Depends on:** M13, EG-03, EG-08, EG-09, OD-9.2, OD-9.3 and OD-9.4.
+**Depends on:** M13, EG-03, EG-08 and EG-09. Screen access also needs OD-9.2, OD-9.3 and OD-9.4.
 
 ### Protocol v2
 
-M16 is the first milestone that needs protocol v2. A new command name needs a new version.
+**Owner decision of 2 January 2027.** Release protocol v2 before the owner decides OD-9.2, OD-9.3 and OD-9.4.
+The first release excludes screen control and device trust.
+The deadlines for these three decisions apply to screen access only.
+
+The full M16 plan includes these steps.
 
 - Add commands to start a view, change to control, end a session and revoke a trusted device.
 - Add the wake command for M17 to the same version. This prevents a version 3 for M17.

@@ -168,7 +168,7 @@ Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanst
 
 **Result for the User:** A self-hosted server sends `Needs you` alerts to the official Android app. The User creates no Firebase project.
 
-**Depends on:** M10 for the installation and the QR code. OD-8.1 in [phase-3.md](./phase-3.md) decides if M10 and M25 ship together. EG-06 keeps an Approval open when a new message arrives. An Approval without an answer expires after 24 hours. [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) gives the design.
+**Depends on:** M10 for the installation and the QR code. M25 adds Android push after M10 supplies Web Push only ([OD-8.1](./phase-3.md#closed-decisions)). EG-06 keeps an Approval open when a new message arrives. An Approval without an answer expires after 24 hours. [ADR 0013](../adr/0013-self-hosting-and-push-relay.md) gives the design.
 
 ### Current state
 

@@ -1,0 +1,49 @@
+#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+const { version } = require("./package.json");
+
+// Add each binary as an optional dependency when its first command ships.
+function startBridge(system, args) {
+  if (system !== "linux-x64") return { error: "The Bridge does not support this system." };
+
+  let binary;
+  try {
+    binary = require.resolve("@duckbot/bridge-linux-x64/bin/duckbot-bridge");
+  } catch {
+    return { error: "The Bridge binary is not installed." };
+  }
+  const { status } = spawnSync(binary, args, { stdio: "inherit" });
+  return status === null ? { error: "The Bridge could not run." } : { status };
+}
+
+// Register only shipped commands. Installer handlers run in this process.
+function run(argv, installer = new Map(), bridge = new Set(), system = `${process.platform}-${process.arch}`) {
+  if (installer.has("unpair") || bridge.has("remove") || [...bridge].some((name) => installer.has(name))) {
+    throw new Error("Invalid command registration. Reserve remove for the installer and unpair for the Bridge.");
+  }
+
+  const [command, ...args] = argv;
+  if (command === undefined || command === "--help" || command === "-h") {
+    const lines = ["Usage: duckbot [command]", "  --help     Show help", "  --version  Show the version"];
+    for (const [title, commands] of [
+      ["Installer", installer],
+      ["Bridge", bridge],
+    ]) {
+      if (commands.size) lines.push("", title + " commands:", ...Array.from(commands.keys(), (name) => "  " + name));
+    }
+    return { output: lines.join("\n") };
+  }
+  if (command === "--version" || command === "-v") return { output: version };
+  if (installer.has(command)) return installer.get(command)(args);
+  if (bridge.has(command)) return startBridge(system, argv);
+  return { error: "Unknown command. Run duckbot --help." };
+}
+
+if (require.main === module) {
+  const result = run(process.argv.slice(2));
+  if (result.error) process.stderr.write(result.error + "\n");
+  if (result.output) process.stdout.write(result.output + "\n");
+  process.exitCode = result.error ? 1 : (result.status ?? 0);
+}
+
+module.exports = { run };

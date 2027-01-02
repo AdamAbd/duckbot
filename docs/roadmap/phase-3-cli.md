@@ -2,7 +2,7 @@
 
 [Computers flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) · Code check 24 December 2026
 
-**Status:** The owner approved the Settings layout and the decisions below on 24 December 2026. The layout is in the Figma library and in lanes 06.01 to 06.14. The milestones are still a proposal. No Development Plan board exists yet. The work has not started. Duck Bot has no command line tool today.
+**Status:** The owner approved the Settings layout and the decisions below on 24 December 2026. The layout is in the Figma library and in lanes 06.01 to 06.14. The milestones are still a proposal. No Development Plan board exists yet. The private `duckbot` package supplies help and version options. It has no installer or Bridge commands yet.
 
 **Goal:** The User adds a computer that has no screen. The User also manages folders and Coding Agents without a trip to that computer.
 
@@ -31,12 +31,19 @@ Settings → Computers has two groups: `Desktops` and `Cloud computers`.
 | ID | Decision | Result |
 |---|---|---|
 | OD-16.1 | Who confirms a new folder on a Desktop? | The User, on that Desktop or on a trusted phone. The phone part starts after M16 |
-| OD-16.2 | How does the User install the command line tool? | An npm package with a binary for each system. The server needs Node.js. Add an install script later if necessary |
+| OD-16.2 | How does the User install the command line tool? | Use `npx duckbot` with Node.js. Each system has an optional Bridge package. No install script runs |
 | OD-16.3 | Where does a server without a keyring store the device key? | In a file that only the system account can read. An administrator of the server can also read it |
 | OD-16.4 | Which systems come first? | Linux only |
 | OD-16.5 | How does Duck Bot install a Coding Agent on a Desktop? | It runs the official installer after a yes on that Desktop |
 | Items in use | Can the User remove an item that a Bot uses now? | No. This rule applies to a folder and a Coding Agent. OD-16.6 has the rule for a Desktop and a Computer |
 | OD-16.6 | How does the User remove a Desktop or a Computer that has an active Run, for example a stolen laptop? | With `Stop Runs and remove`. The removal never waits for the Runs |
+
+### Owner decisions of 2 January 2027
+
+- The npm package and the command use the name `duckbot`. The owner must approve the first release.
+- The installer runs in Node.js without the Bridge. Help shows each group only when it has commands.
+- The launcher selects an optional package by operating system and processor. Linux x64 comes first.
+- An administrator must create a separate system account for Runs. The account for Runs cannot read the device key.
 
 ### Items in use
 
@@ -178,5 +185,4 @@ The rule for Desktops is in [bridge.md](../architecture/bridge.md) and [ADR 0012
 
 ## Next steps
 
-1. Update `GLOSSARY.md` when M38 starts. A server with the command line tool is also a Desktop.
-2. Create the Development Plan board.
+Create the Development Plan board.
