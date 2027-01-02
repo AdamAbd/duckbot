@@ -231,7 +231,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
           </p>
         </div>
         {again ? (
-          <Spinner className="hidden size-5 md:block" />
+          <Spinner className="hidden size-6 md:block" />
         ) : (
           <div aria-hidden className="hidden items-center gap-[3px] md:flex">
             {bars.map((height, i) => (
