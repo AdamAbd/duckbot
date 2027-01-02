@@ -235,6 +235,8 @@ import {
 } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import { speak, voiceForCall } from "../turn/speech";
+import { offeredByPolicy } from "../permissions/policy-gate";
+import { LiveActionAdapter, describeLiveTool, forVoice, type LiveAction } from "../turn/live-action";
 import { liveToken } from "../turn/live-token";
 import { transcribe } from "../turn/transcription";
 import { decideGroupBots, selectInBackground } from "../groups/decide-bots";
@@ -1070,6 +1072,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   // ------------------------------------------------------------------ turns
 
   private startTurn(input: {
+    live?: LiveAction;
     threadId: string;
     runId: string;
     origin: RunOrigin;
@@ -1188,14 +1191,17 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
       return;
     }
+    const live = this.isLiveTurn(active.runId);
     let models: TurnModel[];
     try {
-      models = await this.createModels(settings, active.ledger, input.origin, {
-        ...(input.project ? { project: { ...input.project, task: active.runId } } : {}),
-        onProblem: (problem) => {
-          active.problem = problem;
-        },
-      });
+      models = live
+        ? [{ adapter: new LiveActionAdapter(input.live), vendor: "openai" }]
+        : await this.createModels(settings, active.ledger, input.origin, {
+            ...(input.project ? { project: { ...input.project, task: active.runId } } : {}),
+            onProblem: (problem) => {
+              active.problem = problem;
+            },
+          });
     } catch (error) {
       if (error instanceof ComputerChoiceError) {
         active.problem = { code: "agent_computer", agent: error.agent, reason: error.reason };
@@ -1252,9 +1258,22 @@ export class BotAgent extends Agent<HarnessEnv> {
       })
     ).filter(
       (t) =>
+        (!live || forVoice(t)) &&
         (t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat)) &&
         (t.name !== MAKE_PICTURES_TOOL || this.canMakePictures(active.origin)),
     );
+    if (live) {
+      active.ledger.addAll(await hub.secretValuesForRedaction({ complete: true }));
+      if (
+        input.live &&
+        (!tools.some((t) => t.name === input.live?.name && offeredByPolicy(settings.policy, t)) ||
+          redactLikelySecrets(active.ledger.redact(JSON.stringify(input.live.args))) !==
+            JSON.stringify(input.live.args))
+      ) {
+        this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+        return;
+      }
+    }
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
@@ -1974,7 +1993,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const runs = new Set<string>();
     for (const item of items) {
       const row = store.byInterrupt(item.interruptId);
-      if (!row?.runId) continue;
+      if (!row?.runId || this.isLiveTurn(row.runId)) continue;
       runs.add(row.runId);
       if (row.status !== "pending") continue;
       const approved = item.status === "resolved" && item.payload?.approved === true;
@@ -2000,6 +2019,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       throw codedError("conflict", "This conversation is deleted or archived, so the work stopped.");
     }
     const asked = store.get(id);
+    if (asked?.runId && this.isLiveTurn(asked.runId) && (answer.editedArgs !== undefined || answer.fromNotification))
+      throw codedError("conflict", "Answer the original card in Duck Bot.");
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
       // An error leaves the card open. The User approves only the values on the card, never edited ones.
@@ -2127,7 +2148,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** What the User said about accounts in the answer that this turn belongs to. */
-  private accountPort(active: ActiveTurn): AppAccountPort {
+  private accountPort(active?: ActiveTurn): AppAccountPort {
     const answer = (row: typeof schema.approvals.$inferSelect) => {
       if (row.status !== "approved" || row.closedBy) return null;
       const input = JSON.parse(row.input) as unknown;
@@ -2142,14 +2163,14 @@ export class BotAgent extends Agent<HarnessEnv> {
         return row && answer(row);
       },
       chosen: (toolkit) =>
-        this.answerRuns(active.runId)
+        (active ? this.answerRuns(active.runId) : [])
           .flatMap((runId) => this.approvals().rowsForRun(runId))
           .flatMap((row) => {
             const found = answer(row);
             return found?.question && found.toolkit === toolkit ? [found.account] : [];
           })
           .filter((id, at, all) => all.indexOf(id) === at),
-      request: () => this.userWords(active),
+      request: () => (active ? this.userWords(active) : ""),
     };
   }
 
@@ -5257,6 +5278,66 @@ export class BotAgent extends Agent<HarnessEnv> {
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref, base);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access, stop };
+  }
+
+  private isLiveTurn(runId: string) {
+    return this.ctx.storage.kv.get("live-run:" + this.rootRunId(runId)) === true;
+  }
+
+  async liveTools(): Promise<{ name: string; description: string; inputSchema: Record<string, unknown> }[]> {
+    return rpc(async () => {
+      const settings = this.settings();
+      const ledger = new SecretLedger();
+      const tools = await this.buildTools(settings, false, ledger, {
+        accounts: this.accountPort(),
+        skillGuard: new SkillGuard(this.env.DB),
+        resumedTools: [],
+      });
+      ledger.addAll(await (await this.hub()).secretValuesForRedaction({ complete: true }));
+      if (this.deletion || this.accountStopped || settings.paused) return [];
+      return tools
+        .filter((tool) => forVoice(tool) && offeredByPolicy(settings.policy, tool))
+        .map(describeLiveTool)
+        .map((tool) => JSON.parse(redactLikelySecrets(JSON.stringify(ledger.redactValue(tool)))));
+    });
+  }
+
+  async liveAction(action: LiveAction): Promise<{ waiting?: boolean; result?: string }> {
+    return rpc(async () => {
+      const refused = { result: "Action refused or stopped. Do not retry." };
+      if (this.deletion || this.accountStopped) return refused;
+      const kv = this.ctx.storage.kv;
+      const key = "live-action:" + action.id;
+      const root = kv.get<string>(key);
+      if (root === undefined) {
+        if (action.stop) kv.put(key, "");
+        if (action.stop || !action.name || !action.args || this.settings().paused) return refused;
+        // No await between the claim and the Turn insert. Keep the claim even after Stop or failure.
+        const runId = "run_" + crypto.randomUUID();
+        kv.put(key, runId);
+        kv.put("live-run:" + runId, true);
+        this.startTurn({ runId, threadId: DEFAULT_THREAD_ID, origin: "user", originConnectionId: null, live: action });
+        return {};
+      }
+      if (!root) return refused;
+      const turns = schema.turns;
+      const turn =
+        this.db.select().from(turns).where(eq(turns.parentRunId, root)).get() ??
+        this.db.select().from(turns).where(eq(turns.runId, root)).get();
+      if (!turn) return refused;
+      if (action.stop) {
+        await this.stopRun(turn.runId);
+        return refused;
+      }
+      if (turn.status === "working") return {};
+      if (turn.status === "waiting") return { waiting: true };
+      if (turn.status !== "done") return refused;
+      const part = this.messageParts(turn.assistantMessageId).find((p) => p.type === "tool-result");
+      if (!part || part.outcome !== "ok" || part.state === "error") return refused;
+      const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
+      if (this.deletion || this.accountStopped) return refused;
+      return { result: redactLikelySecrets(redactSecrets(part.content, values)) };
+    });
   }
 
   async liveToken() {

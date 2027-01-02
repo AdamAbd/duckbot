@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
 import type { LiveCallCloseReason, LiveCallProps } from "./live-call.types";
 
-const NOTICE = "live.openai";
+const NOTICE = "live.openai.tools";
 const bars = [4, 24, 9, 6, 11, 16, 20, 26, 13, 7, 15, 5, 10, 28, 14, 21, 8, 5, 11, 6];
 
 export function LiveCall({ bot, name, character, voice, onConnected, onClose }: LiveCallProps) {
@@ -21,14 +21,16 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
   const connected = useRef(false);
   // A channel can close before React renders the last finalized message.
   const words = useRef<string[]>([]);
+  const [waiting, setWaiting] = useState(false);
+  const [adapter] = useState(() => liveAdapter(api, bot, setWaiting));
   const chat = useRealtimeChat({
-    adapter: liveAdapter,
+    adapter,
     voice,
-    instructions: `You are ${name}, an AI voice in Duck Bot. You have no tools or access to previous chat messages. Never claim to perform actions.`,
+    instructions: `You are ${name}, an AI voice in Duck Bot. Use one tool at a time. Speech cannot approve an action. Wait for the server result. Never retry a refused or interrupted action.`,
     getToken: async () => {
-      const { token, expiresAt, model } = await api.liveToken(bot);
+      const [{ token, expiresAt, model }, tools] = await Promise.all([api.liveToken(bot), api.liveTools(bot)]);
       if (expiresAt <= Date.now() || ended.current || !user.isOpen) throw new Error("Call unavailable");
-      return { token, expiresAt, provider: "openai", config: { model } };
+      return { token, expiresAt, provider: "openai", config: { model, tools } };
     },
     onMessage: (message) => {
       const text = message.parts
@@ -100,7 +102,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
         onOpenChange={(open) => {
           if (!open) end();
         }}
-        description="You hear an AI voice. OpenAI gets the sound of the call."
+        description="You hear an AI voice. OpenAI gets the sound, tool descriptions and tool results."
         primaryAction={{
           label: "Start",
           loading: joining,
@@ -122,16 +124,18 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
         </div>
       </ActionDialog>
     );
-  const state = muted
-    ? "You are muted"
-    : chat.mode === "thinking"
-      ? "Thinking…"
-      : chat.mode === "speaking"
-        ? "Speaking"
-        : "Listening";
+  const state = waiting
+    ? "Needs your Approval"
+    : muted
+      ? "You are muted"
+      : chat.mode === "thinking"
+        ? "Thinking…"
+        : chat.mode === "speaking"
+          ? "Speaking"
+          : "Listening";
   const level = chat.mode === "speaking" ? chat.outputLevel : chat.inputLevel;
   return (
-    <div className="w-full max-w-chat-column rounded-3xl border bg-card p-4 text-sm shadow-md">
+    <div className="w-full max-w-chat-column rounded-4xl border bg-card p-4 text-sm shadow-md">
       {captions ? (
         <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
           {chat.pendingAssistantTranscript ??
@@ -147,7 +151,13 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
             {state}
           </p>
           <p className="truncate text-muted-foreground">
-            {name} · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+            {waiting ? (
+              "Tap Approve or Deny"
+            ) : (
+              <>
+                {name} · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+              </>
+            )}
           </p>
         </div>
         <div aria-hidden className="hidden items-center gap-[3px] md:flex">
@@ -155,7 +165,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
             <span
               key={i}
               className="w-[3px] rounded-full bg-foreground"
-              style={{ height: muted || chat.mode === "thinking" ? 3 : Math.min(28, height * (1 + level)) }}
+              style={{ height: waiting || muted || chat.mode === "thinking" ? 3 : Math.min(28, height * (1 + level)) }}
             />
           ))}
         </div>

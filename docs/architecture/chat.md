@@ -112,7 +112,18 @@ The Bun patch for this version reports channel closure and WebRTC failure. It id
 Remove the patch when the adapter provides these signals. Run the fake peer tests before you update the adapter.
 
 Leaving the chat, closing the page, or signing out stops the call without a save.
-Live Calls have no tools, Approvals, or access to earlier chat messages.
+OpenAI gets the sound, tool descriptions, input schemas and redacted results. It gets no earlier chat messages.
+The first call after this change shows the new notice.
+The Surface forwards one tool call at a time. The Bot saves the vendor call ID before work starts.
+A repeated ID reads the same Run. The server assigns a separate ID to the tool in that Run.
+The chat Policy Gate checks the tool. The normal chat card shows each required Approval.
+Only a card answer can approve the saved input. Speech cannot approve it.
+End requests Stop for active work and closes a waiting Approval. Stop cannot undo an action that already ran.
+A failed connection can prevent delivery of Stop. An unanswered Approval then expires.
+The Bot does not retry a refusal, cancellation or failure.
+Use chat for `request_secret`. Its masked form needs a separate answer.
+Use chat for `coding_agent`, `terminal`, `run_skill_script`, `delegate_task` and `make_pictures`.
+These tools can take a long time or start separate Runs.
 
 ### Speak to type
 

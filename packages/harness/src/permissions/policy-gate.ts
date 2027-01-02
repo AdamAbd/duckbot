@@ -74,6 +74,14 @@ export function toolLevel(policy: Policy, tool: HarnessTool): PolicyLevel {
   return level;
 }
 
+/** Dynamic tools check each call separately when at least one class is available. */
+export function offeredByPolicy(policy: Policy, tool: HarnessTool) {
+  return (
+    toolLevel(policy, tool) !== "deny" ||
+    (tool.classify !== undefined && Object.values(policy.levels).some((level) => level !== "deny"))
+  );
+}
+
 type FixedCode = Exclude<GateErrorCode, "account_refused" | "account_chosen">;
 
 function blockedResult(code: FixedCode): { error: string; code: GateErrorCode } {
@@ -144,10 +152,8 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
 
   for (const tool of deps.tools) {
     const level = toolLevel(deps.policy, tool);
-    // `use_app_tool` decides per call; keep it unless every class is denied.
-    const dynamicAllowed = tool.classify !== undefined && Object.values(deps.policy.levels).some((l) => l !== "deny");
     levels.set(tool.name, level);
-    if (level === "deny" && !dynamicAllowed) continue;
+    if (!offeredByPolicy(deps.policy, tool)) continue;
     byName.set(tool.name, tool);
     const def = toolDefinition({
       name: tool.name,

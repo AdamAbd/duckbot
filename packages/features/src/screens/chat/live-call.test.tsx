@@ -58,7 +58,12 @@ function open(expiresAt = Date.now() + 300000) {
   vi.stubGlobal("fetch", exchange);
   const liveToken = vi.fn(async () => ({ token: "ek_fake", expiresAt, model: "gpt-realtime" }));
   const saveCall = vi.fn(async (_bot: string, _words: string) => ({ id: "saved" }));
-  const client = fakeClient({ saveCall, me: async () => ({ user: USER, bots: [] }), liveToken } as never);
+  const client = fakeClient({
+    liveTools: async () => [],
+    saveCall,
+    me: async () => ({ user: USER, bots: [] }),
+    liveToken,
+  } as never);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const page = (bot: string) => (
