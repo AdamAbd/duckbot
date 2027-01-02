@@ -207,6 +207,10 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     this.core.forgetPairingTry(id);
   }
 
+  async updateAgent(id: string, agent: import("@duckbot/domain").CodingAgent, revision: number) {
+    return this.core.updateAgent(id, agent, revision);
+  }
+
   async detect(desktopId: string): Promise<RelayResult> {
     return this.core.detect(desktopId);
   }

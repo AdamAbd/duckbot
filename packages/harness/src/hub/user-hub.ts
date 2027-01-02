@@ -7,6 +7,9 @@ import { blocksComputerRun, screenStep, type ScreenState } from "../computer/scr
 import { createHash } from "node:crypto";
 import {
   DAY_MS,
+  INSTABOX_DEFAULT_API,
+  instaboxSecret,
+  type CodingAgent,
   HOUR_MS,
   AddMcpServerInput,
   ConnectMcpAppInput,
@@ -176,6 +179,8 @@ import {
   type ComposioSessionConfig,
   type SessionAccounts,
 } from "../apps/composio";
+import { CloudUpdate, updateInstalled } from "../computer/agent-updates";
+import { InstaboxClient } from "../computer/instabox";
 import { unlinkComputer } from "../computer/computer-service";
 import { AgentAssignmentGuard, assertAgentComputer } from "../computer/agent-place";
 import type { HarnessEnv } from "../env";
@@ -504,6 +509,41 @@ export class UserHub extends Agent<HarnessEnv> {
       return false;
     });
     if (!done) await this.planPictureCleanup();
+  }
+
+  async updateCloudAgent(id: string, agent: CodingAgent, revision?: number) {
+    if (agent !== "claude-code" && agent !== "codex") return false;
+    const { env, userId, stub } = this;
+    const update = new CloudUpdate(env.DB, userId, id, agent);
+    if (revision !== undefined && !(await update.queue(revision))) return false;
+    this.ctx.waitUntil(
+      this.keepAliveWhile(() =>
+        update.resume(
+          async () => {
+            const bots = await env.DB.prepare("SELECT id FROM bots WHERE user_id=?1 AND deleting_at IS NULL")
+              .bind(userId)
+              .all<{ id: string }>();
+            const busy = await Promise.all(
+              bots.results.map(async (bot) => {
+                const service = await stub<BotAgent>(env.BotAgent, botAgentName(userId, bot.id));
+                return (await service.listCodingRuns("active")).some((r) => r.computerId === id && r.agent === agent);
+              }),
+            );
+            return busy.some(Boolean);
+          },
+          async () => {
+            const row = await env.DB.prepare("SELECT account,external_id FROM computers WHERE id=?1 AND user_id=?2")
+              .bind(id, userId)
+              .first<{ account: string; external_id: string }>();
+            if (!row) return null;
+            const baseUrl = env.INSTABOX_API_URL || INSTABOX_DEFAULT_API;
+            const apiKey = await this.resolveSecretValue(instaboxSecret(row.account), baseUrl + "/v1/machines");
+            return updateInstalled(new InstaboxClient({ baseUrl, apiKey }), row.external_id, agent);
+          },
+        ),
+      ),
+    );
+    return true;
   }
 
   async removeComputer(account: string, computerId: string): Promise<boolean> {

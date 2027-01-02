@@ -128,6 +128,7 @@ struct Session {
 }
 
 struct Reservation {
+    agent: Agent,
     project: String,
     stopped: bool,
 }
@@ -137,6 +138,7 @@ pub struct Runner {
     locator: AgentLocator,
     folders: Arc<FolderAllowlist>,
     sink: Sink,
+    updating: Mutex<std::collections::HashSet<Agent>>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// Runs that are starting. Lock `sessions` first, then `reserved`.
     reserved: Mutex<HashMap<String, Reservation>>,
@@ -205,6 +207,7 @@ impl Runner {
             locator,
             folders,
             sink,
+            updating: Mutex::default(),
             sessions: Mutex::new(HashMap::new()),
             reserved: Mutex::new(HashMap::new()),
         })
@@ -230,16 +233,36 @@ impl Runner {
         self.list().into_iter().map(|s| s.run_id).collect()
     }
 
-    fn reserve(&self, run_id: &str, project: &str) -> Result<(), BridgeError> {
+    pub async fn update(&self, agent: Agent) -> Result<Value, BridgeError> {
+        {
+            let sessions = self.sessions.lock().unwrap();
+            let reserved = self.reserved.lock().unwrap();
+            if sessions.values().any(|s| s.agent == agent)
+                || reserved.values().any(|r| r.agent == agent)
+                || !self.updating.lock().unwrap().insert(agent)
+            {
+                return Err(BridgeError::new(ErrorCode::SessionBusy, "Coding Agent in use"));
+            }
+        }
+        let result = agents::update(&self.locator, agent, Duration::from_secs(120)).await;
+        self.updating.lock().unwrap().remove(&agent);
+        result.map(|version| json!({"version":version}))
+            .ok_or_else(|| BridgeError::new(ErrorCode::Internal, "Update failed"))
+    }
+
+    fn reserve(&self, run_id: &str, project: &str, agent: Agent) -> Result<(), BridgeError> {
         let sessions = self.sessions.lock().unwrap();
         let mut reserved = self.reserved.lock().unwrap();
+        if self.updating.lock().unwrap().contains(&agent) {
+            return Err(BridgeError::new(ErrorCode::SessionBusy, "Coding Agent is updating"));
+        }
         if sessions.contains_key(run_id) || reserved.contains_key(run_id) {
             return Err(BridgeError::new(ErrorCode::SessionBusy, "this Run is already active"));
         }
         if sessions.len() + reserved.len() >= MAX_ACTIVE_RUNS {
             return Err(BridgeError::new(ErrorCode::SessionBusy, "too many active Runs on this Desktop"));
         }
-        reserved.insert(run_id.to_string(), Reservation { project: project.to_owned(), stopped: false });
+        reserved.insert(run_id.to_string(), Reservation { agent, project: project.to_owned(), stopped: false });
         Ok(())
     }
 
@@ -299,7 +322,7 @@ impl Runner {
                 "this auth is not allowed for this agent and mode",
             ));
         }
-        self.reserve(&start.run_id, &start.project_dir)?;
+        self.reserve(&start.run_id, &start.project_dir, start.agent)?;
         let result = self.start_reserved(start.clone()).await;
         self.unreserve(&start.run_id);
         result
@@ -1414,7 +1437,8 @@ sleep 600
         let fx = fixture();
         let (sink, _seen) = collect();
         let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
-        runner.reserve("run_r", fx.repo.to_str().unwrap()).unwrap();
+        runner.reserve("run_r", fx.repo.to_str().unwrap(), Agent::Codex).unwrap();
+        assert_eq!(runner.update(Agent::Codex).await.unwrap_err().code, ErrorCode::SessionBusy);
         assert!(runner.check_not_stopped("run_r").is_ok());
         assert!(runner.signal_stop("run_r", CancelReason::User));
         assert!(!runner.signal_stop("run_r", CancelReason::User), "one Stop counts once");

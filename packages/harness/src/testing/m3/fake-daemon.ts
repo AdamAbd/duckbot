@@ -45,6 +45,7 @@ export interface FakeDaemonOptions {
   name?: string;
   folders?: AllowedFolder[];
   agents?: DetectedAgent[];
+  update?: (agent: DetectedAgent) => Promise<boolean>;
   appVersion?: string;
   /** Override where fake CLIs live (default: the harness fake CLIs). */
   cliDir?: string;
@@ -337,6 +338,13 @@ export class FakeDaemon {
 
   private async command(name: string, p: Record<string, unknown>): Promise<unknown> {
     switch (name) {
+      case "agents.update": {
+        const item = this.agents.find((a) => a.agent === p.agent);
+        if (!item?.latestVersion || !(await this.o.update?.(item))) this.fail("internal", "Update failed");
+        item.version = item.latestVersion;
+        delete item.latestVersion;
+        return { version: item.version };
+      }
       case "agents.detect":
         return { agents: this.agents };
       case "folders.request":

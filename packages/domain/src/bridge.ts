@@ -37,7 +37,7 @@ const VERSION_ONE_COMMANDS = [
   "session.cancel",
   "projects.list",
 ] as const;
-export const BRIDGE_COMMANDS = [...VERSION_ONE_COMMANDS, "folders.remove", "folders.request"] as const;
+export const BRIDGE_COMMANDS = [...VERSION_ONE_COMMANDS, "folders.remove", "folders.request", "agents.update"] as const;
 /** Reserved names have no executable payload schema until their feature ships. */
 export const BridgeReservedCommand = z.enum([
   "view.start",
@@ -46,7 +46,6 @@ export const BridgeReservedCommand = z.enum([
   "trust.revoke",
   "desktop.wake",
   "agents.install",
-  "agents.update",
   "agents.signIn",
 ]);
 export type BridgeReservedCommand = z.infer<typeof BridgeReservedCommand>;
@@ -55,13 +54,14 @@ export type BridgeCommandName = z.infer<typeof BridgeCommandName>;
 
 /** Relay waits this long for each command's `result`. */
 export const BRIDGE_COMMAND_DEADLINE_MS: Record<BridgeCommandName, number> = {
-  "agents.detect": 10_000,
+  "agents.detect": 15_000,
   "session.start": 15_000,
   "session.input": 10_000,
   "session.cancel": 5_000,
   "projects.list": 10_000,
   "folders.remove": 10_000,
   "folders.request": 10_000,
+  "agents.update": 135_000,
 };
 
 export const BridgeErrorCode = z.enum([
@@ -144,6 +144,12 @@ export const DetectedAgent = z.object({
   agent: CodingAgent,
   installed: z.boolean(),
   version: z.string().max(100).optional(),
+  latestVersion: z
+    .string()
+    .regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/)
+    .optional(),
+  updateState: z.enum(["waiting", "updating", "failed"]).optional(),
+  updateRevision: z.number().int().optional(),
   login: AgentLogin,
   authMethods: z.array(BridgeAuth).default([]),
 });
@@ -246,6 +252,7 @@ export const BridgeCommandPayloads = {
     z.object({ action: z.enum(["cancel", "commit"]), desktopId: DesktopId, id: z.uuid() }).strict(),
   ]),
   "agents.detect": AgentsDetectPayload,
+  "agents.update": z.object({ agent: CodingAgent }).strict(),
   "session.start": SessionStartPayload,
   "session.input": SessionInputPayload,
   "session.cancel": SessionCancelPayload,
@@ -255,6 +262,7 @@ export const BridgeCommandPayloads = {
 export const BridgeCommandResults = {
   "folders.request": ProjectsListResult,
   "agents.detect": AgentsDetectResult,
+  "agents.update": z.object({ version: z.string().regex(/^\d{1,9}\.\d{1,9}\.\d{1,9}$/) }).strict(),
   "session.start": SessionStartResult,
   "session.input": SessionInputResult,
   "session.cancel": SessionCancelResult,
