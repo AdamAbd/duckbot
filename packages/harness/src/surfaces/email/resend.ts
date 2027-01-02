@@ -10,9 +10,11 @@ export class ResendFailure extends Error {
     super(
       status === 401 && reason === "restricted_api_key"
         ? "This key can only send. Make a key with Full access."
-        : status === 401 || status === 403
-          ? "Check your Resend key and its permissions."
-          : "Could not connect to Resend. Try again.",
+        : reason === "webhook_refused"
+          ? "Resend did not add a webhook for incoming email. Your plan can have a limit."
+          : status === 401 || status === 403
+            ? "Check your Resend key and its permissions."
+            : "Could not connect to Resend. Try again.",
     );
   }
 }

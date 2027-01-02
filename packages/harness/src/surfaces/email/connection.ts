@@ -54,7 +54,13 @@ export class ResendConnection {
     const hook = z
       .object({ id: z.string().regex(/^[a-zA-Z0-9-]+$/), signing_secret: z.string().startsWith("whsec_") })
       .safeParse(
-        await requestResend(key, "/webhooks", transport, { endpoint: endpoint.href, events: ["email.received"] }),
+        await requestResend(key, "/webhooks", transport, { endpoint: endpoint.href, events: ["email.received"] }).catch(
+          (error: ResendFailure) => {
+            // The Free plan of Resend has one webhook.
+            const refused = error.status >= 400 && error.status < 500 && ![401, 429].includes(error.status);
+            throw refused ? new ResendFailure(error.status, "webhook_refused") : error;
+          },
+        ),
       );
     if (!hook.success) throw new ResendFailure();
     const token = endpoint.pathname.split("/").at(-1)!;
@@ -97,7 +103,8 @@ export class ResendConnection {
     await this.save(state, !this.port.origin);
     if (this.port.origin) {
       if (records.some(receiveRecord)) {
-        await this.enable(state, key);
+        // Sending works without the webhook. The next check tries again and shows the reason.
+        await this.enable(state, key).catch(() => {});
         await this.save(state);
       } else await this.refresh(state, false);
     }
@@ -136,9 +143,11 @@ export class ResendConnection {
     if (!current.sealed) return;
     const pending = current.view.status === "waiting";
     const { domain, inUse } = current.view;
+    let refused: unknown;
     try {
       const key = await this.port.open(current.sealed, current.id);
-      await this.enable(current, key);
+      // A failure of receiving must never stop a connection that sends.
+      await this.enable(current, key).catch((error: unknown) => (refused = error));
       const result = await checkDomain(key, domain, current.id, this.port.transport);
       current.view = { domain, status: result.status, records: result.records, inUse };
     } catch (error) {
@@ -153,6 +162,7 @@ export class ResendConnection {
       current.view.status = "failed";
       await this.port.write(current);
     }
+    if (manual && refused) throw refused;
   }
 
   async send(mail: OutboundEmail, idempotency: string) {

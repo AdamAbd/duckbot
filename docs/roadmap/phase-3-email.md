@@ -34,6 +34,7 @@ UserHub encrypts the signing Secret. Disconnect removes this webhook and keeps t
 Use a separate subdomain if the domain has an inbox. Keep the MX records of that inbox.
 Add the MX record under `Receive` at your DNS provider.
 `Sends email` means the sending records are ready.
+If Resend refuses the webhook, sending continues. The [Free plan](https://resend.com/pricing) has one webhook.
 `Sends and receives` means the receiving record and webhook are also ready.
 
 The webhook address identifies the connection. Duck Bot verifies the signature before it reads the event.

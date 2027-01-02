@@ -189,6 +189,54 @@ it("upgrades a sending connection and deletes only the registered hook", async (
   expect(calls.filter((c) => c.includes("/webhooks"))).toEqual(["POST /webhooks", "DELETE /webhooks/mine"]);
 });
 
+it("keeps sending when Resend refuses the webhook", async () => {
+  let state: StoredEmail | undefined;
+  let refuse = true;
+  const service = new ResendConnection({
+    origin: "https://app.example.org",
+    read: async () => structuredClone(state),
+    write: async (next) => {
+      state = next;
+    },
+    clear: async () => {},
+    claim: async () => true,
+    seal: async () => ({}) as SealedSecret,
+    open: async () => "re_private",
+    schedule: async () => {},
+    transport: (async (url, init) => {
+      const { pathname, search } = new URL(url instanceof Request ? url.url : String(url));
+      if (pathname === "/webhooks")
+        return refuse
+          ? Response.json({ name: "validation_error" }, { status: 403 })
+          : Response.json({ id: "mine", signing_secret: "whsec_YWJj" });
+      if (search) return Response.json({ data: [], has_more: false });
+      if (init?.method === "PATCH") return Response.json({ id: "domain" });
+      const record = { type: "TXT", value: "x", ttl: "Auto", status: "verified" };
+      return Response.json({
+        id: "domain",
+        name: "mail.example.org",
+        status: "verified",
+        records: [
+          { ...record, record: "DKIM", name: "a" },
+          { ...record, record: "SPF", name: "b" },
+          { ...record, record: "Receiving", name: "mail", type: "MX" },
+        ],
+      });
+    }) as typeof fetch,
+  });
+  await service.change({ action: "connect", domain: "mail.example.org", key: "re_private" });
+  for (let i = 0; i < 2; i++) {
+    const view = await service.upgrade();
+    expect(view).toMatchObject({ status: "verified", inUse: true });
+    expect(view?.receiving).toBeFalsy();
+  }
+  await expect(service.change({ action: "check" })).rejects.toThrow("Your plan can have a limit");
+  expect((await service.view())?.status).toBe("verified");
+  refuse = false;
+  await service.change({ action: "check" });
+  expect(await service.view()).toMatchObject({ status: "verified", receiving: true });
+});
+
 it("backs up the Resend key and signing Secret as Vault envelopes", async () => {
   const { fakeDoStorage } = await import("../../testing/do-sqlite");
   const { backupPage, pause } = await import("../../account/backup");
