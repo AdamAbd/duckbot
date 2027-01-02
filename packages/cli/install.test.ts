@@ -208,7 +208,7 @@ it("requires confirmation and resumes a lost D1 response", async ({ onTestFinish
   expect(api.writes.filter((key) => key === "d1/database")).toHaveLength(1);
 });
 
-it.each([
+it.for([
   "before d1/database",
   "after d1/database",
   "migrations",
