@@ -277,3 +277,49 @@ it("also removes an alert when the matching Desk detail loads after an answer", 
   stop?.();
   client.clear();
 });
+
+it.each([true, false])("uses only server answers from the same Bot in chat (Desk loaded: %s)", async (loaded) => {
+  const client = new QueryClient();
+  client.setQueryData(queryKeys.me, { user: { id: "user" } });
+  const stop = watchDeskNotifications(client, "user", () => true, 0);
+  const alert = (identifier: string, data: object) => ({
+    date: 1,
+    request: { identifier, content: { data: { kind: "approval-needed", ...data } } },
+  });
+  n.presented
+    .mockReset()
+    .mockResolvedValue([
+      alert("inline", { bot: "bot", approvalId: "a", deskItemId: "item" }),
+      alert("open-only", { deskItemId: "item" }),
+      alert("another", { bot: "bot", approvalId: "pending", deskItemId: "next" }),
+      alert("wrong bot", { bot: "other", approvalId: "a", deskItemId: "item" }),
+    ]);
+  if (loaded)
+    await client.fetchQuery({
+      queryKey: queryKeys.desk(),
+      queryFn: async () => ({
+        needsYou: [{ id: "item", type: "approval", state: "open", refId: "a", botId: "bot" }],
+        doneWhileAway: [],
+      }),
+    });
+  const queryKey = queryKeys.approvals("chief");
+  const answer = [
+    { botId: "bot", id: "a", status: "denied" },
+    { botId: "bot", id: "pending", status: "pending" },
+  ];
+  client.setQueryData(queryKey, answer);
+  await expect(
+    client.fetchQuery({
+      queryKey,
+      retry: false,
+      queryFn: async () => {
+        throw Error("failed");
+      },
+    }),
+  ).rejects.toThrow("failed");
+  expect(n.presented).not.toHaveBeenCalled();
+  await client.fetchQuery({ queryKey, queryFn: async () => answer });
+  await vi.waitFor(() => expect(n.dismissed).toEqual(loaded ? ["inline", "open-only"] : ["inline"]));
+  stop?.();
+  client.clear();
+});
