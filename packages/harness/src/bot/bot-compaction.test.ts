@@ -568,3 +568,153 @@ describe("Stable compaction in BotAgent (#502)", () => {
     expect(stablePrefixShare(t.seen.at(-2)!, t.seen.at(-1)!)).toBe(1);
   });
 });
+
+describe("Per-Model token limits in BotAgent (#503)", () => {
+  it("handles User switching Main Model in both directions (large -> small -> large)", async () => {
+    spyLogs();
+    const t = setup();
+    // Seed ~50,000 tokens (50 messages * 4,000 chars): fits 120k, exceeds 25.6k (80% of 32k).
+    t.seedMessages(50, 4_000);
+
+    // 1. Large Main Model (922k -> 120k limit): no compaction needed.
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => [{ text: "Large reply" }]),
+        vendor: "openai",
+        modelId: "gpt-6-luna",
+        maxInput: 922_000,
+        slot: "main",
+      },
+    ]);
+    await t.sendChat("Turn on large");
+    expect(t.seen.at(-1)!).toHaveLength(51);
+
+    // 2. User switches Main Model to a 32k Model: first request fits <= 25,600 tokens.
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => [{ text: "Small reply" }]),
+        vendor: "workers-ai",
+        modelId: "@cf/small-32k",
+        maxInput: 32_000,
+        slot: "main",
+      },
+    ]);
+    await t.sendChat("Turn on small");
+    expect(tokensOf(t.seen.at(-1)!)).toBeLessThanOrEqual(25_600);
+    expect(t.seen.at(-1)!.at(-1)).toMatchObject({ role: "user", content: "Turn on small" });
+
+    // 3. User switches back to large Main Model and chat grows past 32k: must NOT keep the 25.6k limit!
+    const largeLogs = spyLogs();
+    const now = Date.now();
+    for (let i = 0; i < 16; i += 1) {
+      const seq = 100 + i;
+      t.db
+        .insert(schema.messages)
+        .values({
+          id: `grown_${seq}`,
+          threadId: DEFAULT_THREAD_ID,
+          role: i % 2 === 0 ? "user" : "assistant",
+          parts: [{ type: "text", content: `Grown ${seq} ${"w".repeat(4_000)}` }],
+          kind: "normal",
+          runId: i % 2 === 0 ? null : `grown_run_${seq}`,
+          seq,
+          createdAt: now + seq,
+          delivery: "sent",
+        })
+        .run();
+    }
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => [{ text: "Back on large" }]),
+        vendor: "openai",
+        modelId: "gpt-6-luna",
+        maxInput: 922_000,
+        slot: "main",
+      },
+    ]);
+    await t.sendChat("Back on large follow-up");
+    expect(tokensOf(t.seen.at(-1)!)).toBeGreaterThan(25_600);
+    expect(tokensOf(t.seen.at(-1)!)).toBeLessThanOrEqual(MAX_HISTORY_TOKENS);
+    expect(largeLogs.event("turn.compacted")).toEqual([]);
+  });
+
+  it("uses the smaller Backup Model limit on failover without overwriting the Main Model record", async () => {
+    spyLogs();
+    const t = setup();
+    t.seedMessages(180, 3_000);
+
+    // Establish Main Model compaction record.
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => [{ text: "Main ok" }]),
+        vendor: "openai",
+        modelId: "gpt-6-luna",
+        maxInput: 922_000,
+        slot: "main",
+      },
+    ]);
+    await t.sendChat("Initial turn");
+    const key = `compaction:${DEFAULT_THREAD_ID}`;
+    const mainRecord = structuredClone(
+      t.db.select().from(schema.settings).where(eq(schema.settings.key, key)).get()?.value,
+    );
+    expect(mainRecord).toBeDefined();
+
+    // Main fails with 503 -> Backup Model (32k) takes over on the same turn.
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => [{ error: "503 Service Unavailable" }]),
+        vendor: "openai",
+        modelId: "gpt-6-luna",
+        maxInput: 922_000,
+        slot: "main",
+      },
+      {
+        adapter: t.makeAdapter(() => [{ text: "Backup handled it" }]),
+        vendor: "workers-ai",
+        modelId: "@cf/small-32k",
+        maxInput: 32_000,
+        slot: "backup",
+      },
+    ]);
+    await t.sendChat("Turn during outage");
+    const backupRequest = t.seen.at(-1)!;
+    expect(tokensOf(backupRequest)).toBeLessThanOrEqual(25_600);
+    expect(backupRequest.at(-1)).toMatchObject({ role: "user", content: "Turn during outage" });
+
+    // Saved Main Model record stayed intact.
+    const savedAfter = t.db.select().from(schema.settings).where(eq(schema.settings.key, key)).get()?.value;
+    expect(savedAfter).toEqual(mainRecord);
+  });
+
+  it("lets search_chat_messages find messages evicted for a 32,000-token Model", async () => {
+    spyLogs();
+    const t = setup();
+    // Seed 45 messages (~45,000 tokens); put a unique keyword in message 1 (evicted for 32k Model).
+    t.seedMessages(45, 4_000);
+    t.db
+      .update(schema.messages)
+      .set({ parts: [{ type: "text", content: "Msg 1 alpha-cobalt-7731 " + "z".repeat(4_000) }] })
+      .where(eq(schema.messages.id, `seed_${DEFAULT_THREAD_ID}_1`))
+      .run();
+
+    const script: ScriptedResponse[] = [
+      { toolCalls: [{ id: "tc_search_1", name: "search_chat_messages", input: { query: "alpha-cobalt-7731" } }] },
+      { text: "Found it in earlier chat." },
+    ];
+    t.setModels([
+      {
+        adapter: t.makeAdapter(() => script),
+        vendor: "workers-ai",
+        modelId: "@cf/small-32k",
+        maxInput: 32_000,
+        slot: "main",
+      },
+    ]);
+    await t.sendChat("Do you remember alpha-cobalt-7731?");
+    const secondCall = t.seen.at(-1)!;
+    const toolResult = secondCall.find((m) => m.role === "tool" && m.toolCallId === "tc_search_1");
+    expect(toolResult).toBeDefined();
+    expect(String(toolResult!.content)).toContain("alpha-cobalt-7731");
+  });
+});

@@ -31,6 +31,7 @@ import {
   CustomProviderId,
   type CustomProviderResult,
   Effort,
+  type ModelLimits,
   MAX_CUSTOM_PROVIDERS,
   MAX_VENDOR_MODELS,
   providerOf,
@@ -2464,13 +2465,27 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.listVendors();
   }
 
-  /** The address of a provider (`providerOf`), and the Effort levels that the User gave to one of its Models. */
-  async modelProvider(raw: unknown): Promise<{ baseUrl: string | null; effort: Effort[] }> {
+  /** The address of a provider (`providerOf`), the Effort levels of a custom Model, and any live token limits. */
+  async modelProvider(raw: unknown): Promise<{ baseUrl: string | null; effort: Effort[]; limits?: ModelLimits }> {
     const ref = ModelRef.parse(raw);
     const custom = customModel(ref);
     if (!custom) {
       const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, ref.vendor)).get();
-      return { baseUrl: row?.baseUrl ?? null, effort: [] };
+      if (ref.vendor === "openai-compatible") return { baseUrl: row?.baseUrl ?? null, effort: [] };
+      const target = canonicalModelId(ref.vendor, ref.model);
+      const listed = (row?.models as VendorEntry["models"] | undefined)?.find(
+        (m) => canonicalModelId(ref.vendor, m.id) === target,
+      );
+      const limits: ModelLimits | undefined =
+        listed &&
+        (listed.contextWindow !== undefined || listed.maxInput !== undefined || listed.maxOutput !== undefined)
+          ? {
+              ...(listed.contextWindow !== undefined ? { contextWindow: listed.contextWindow } : {}),
+              ...(listed.maxInput !== undefined ? { maxInput: listed.maxInput } : {}),
+              ...(listed.maxOutput !== undefined ? { maxOutput: listed.maxOutput } : {}),
+            }
+          : undefined;
+      return { baseUrl: row?.baseUrl ?? null, effort: [], ...(limits ? { limits } : {}) };
     }
     const row = this.customProvider(custom.provider);
     const model = (row?.models as CustomModelRow[] | undefined)?.find((m) => m.id === custom.model);

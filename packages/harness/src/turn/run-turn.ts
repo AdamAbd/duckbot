@@ -3,6 +3,7 @@ import {
   LOOP_GUARDS,
   SKILL_SCRIPT_TOOL,
   modelKey,
+  modelMaxInput,
   providerModelId,
   providerOf,
   type ActionClass,
@@ -35,7 +36,7 @@ import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { AgentChat } from "./agent-chat";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
-import { compactHistory, MAX_HISTORY_TOKENS, type CompactionRecord } from "./compact-history";
+import { compactHistory, modelInputLimit, type CompactionRecord } from "./compact-history";
 import {
   PartsBuilder,
   toModelMessages,
@@ -83,6 +84,8 @@ export interface TurnModel {
   stop?: ModelStop | null;
   /** The Model needs its signed thinking after a tool call: no Effort on an Approval continuation. */
   signedThinking?: boolean;
+  /** Maximum input tokens from the Model catalog or vendor live list, or `null` when unknown. */
+  maxInput?: number | null;
 }
 
 export interface TurnInterrupt {
@@ -531,12 +534,25 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     try {
       const origins: Array<MessageOrigin | null> = [];
       const modelIdKey = signerOf(model) ?? null;
-      const modelMaxTokens = deps.compaction?.maxTokens?.(model) ?? MAX_HISTORY_TOKENS;
+      let modelMaxTokens: number;
+      let knownLimit: boolean;
+      if (deps.compaction?.maxTokens) {
+        modelMaxTokens = deps.compaction.maxTokens(model);
+        knownLimit = true;
+      } else {
+        let maxInput = model.maxInput;
+        if (maxInput === undefined && model.modelId) {
+          const vendor = ModelVendorSchema.safeParse(model.vendor).data;
+          if (vendor) maxInput = modelMaxInput({ vendor, model: model.modelId });
+        }
+        modelMaxTokens = modelInputLimit(maxInput);
+        knownLimit = typeof maxInput === "number" && Number.isSafeInteger(maxInput) && maxInput > 0;
+      }
       const saved = deps.compaction?.record ?? null;
       // The history already starts at the saved cut, so a different Model keeps the cut but uses its own limit.
       const attemptRecord =
         saved?.overflow && saved.model && modelIdKey && saved.model !== modelIdKey
-          ? { ...saved, overflow: false }
+          ? { ...saved, overflow: false, overflowUntil: null }
           : saved;
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
@@ -575,11 +591,13 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
                 compactHistory({
                   pinned: deps.sharedBotContext,
                   maxTokens: modelMaxTokens,
+                  knownLimit,
                   modelKey: modelIdKey,
                   origins,
                   pendingToolCallIds: deps.resume?.pendingToolCallIds,
                   record: attemptRecord,
                   saveRecord: attempt === 0 ? deps.compaction?.save : undefined,
+                  now,
                   onView: (firstSeq) => {
                     const kept = deps.history.filter((h) => h.seq !== undefined && h.seq >= (firstSeq ?? 0));
                     deps.onVisibleMessages?.({
@@ -592,6 +610,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
                       botId: ctx.botId,
                       runId: ctx.runId,
                       threadId: ctx.threadId,
+                      vendor: turnProvider(model),
+                      ...(model.slot ? { slot: model.slot } : {}),
                       reason,
                       inputTokens: before,
                       outputTokens: after,

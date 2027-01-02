@@ -2,7 +2,15 @@ import { EventType, type ModelMessage, type StreamChunk, type TextOptions } from
 import { fakeText } from "@tanstack/ai/testing";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
-import { MAX_HISTORY_TOKENS, messageTokens } from "./compact-history";
+import {
+  MAX_HISTORY_TOKENS,
+  MIN_HISTORY_TOKENS,
+  MODEL_INPUT_RATIO,
+  OVERFLOW_LIMIT_TTL_MS,
+  messageTokens,
+  modelInputLimit,
+  requestOverheadTokens,
+} from "./compact-history";
 import { createModelAdapter, resolveModelEndpoint } from "./model-router";
 import { runTurn, type TurnDeps } from "./run-turn";
 import type { HarnessTool } from "../tools/types";
@@ -158,7 +166,7 @@ describe("A Model that refuses the request in the stream", () => {
     const { result, chunks } = await turn(adapter, history);
     expect(result.status).toBe("done");
     expect(bodies).toHaveLength(2);
-    expect(bodies[1]!.length).toBeLessThan(20_000 * 4);
+    expect(bodies[1]!.length).toBeLessThan(bodies[0]!.length * 0.6);
     expect(chunks.some((c) => c.type === EventType.RUN_ERROR)).toBe(false);
     expect(logs.event("turn.compacted")).toMatchObject([{ reason: "forced" }]);
   });
@@ -371,7 +379,7 @@ describe("Stable compaction between requests (#502)", () => {
     });
     expect(r2.result.status, JSON.stringify({ failureCode: r2.result.failureCode, chunks: r2.chunks })).toBe("done");
     expect(second.bodies).toHaveLength(1);
-    expect(second.bodies[0]!.length).toBeLessThan(20_000 * 4);
+    expect(second.bodies[0]!.length).toBeLessThan(first.bodies[0]!.length * 0.6);
   });
 
   it("respects a smaller Backup Model limit on failover without overwriting the Main Model record", async () => {
@@ -482,5 +490,365 @@ describe("Stable compaction between requests (#502)", () => {
     expect(result.status).toBe("done");
     expect(requests[0]).toHaveLength(1);
     expect(text(requests[0]![0]!)).toHaveLength(MAX_HISTORY_TOKENS * 5);
+  });
+});
+
+describe("Per-Model token limits (#503)", () => {
+  it("computes the complete input limit as min(120,000, floor(80% of maxInput)) and defaults unknown to 120,000", () => {
+    expect(modelInputLimit(32_000)).toBe(25_600);
+    expect(modelInputLimit(111_616)).toBe(Math.floor(111_616 * MODEL_INPUT_RATIO));
+    expect(modelInputLimit(136_000)).toBe(108_800);
+    expect(modelInputLimit(272_000)).toBe(MAX_HISTORY_TOKENS);
+    expect(modelInputLimit(922_000)).toBe(MAX_HISTORY_TOKENS);
+    expect(modelInputLimit(null)).toBe(MAX_HISTORY_TOKENS);
+    expect(modelInputLimit(undefined)).toBe(MAX_HISTORY_TOKENS);
+  });
+
+  it("fits a long chat into a 32,000-token Model on the first attempt without refusal", async () => {
+    const logs = spyLogs();
+    const { model, requests } = recorder({ text: "Fits!" });
+    // ~45,000 tokens of messages: well below 120,000, but above 80% of 32,000 (25,600).
+    const history: History = [
+      ...Array.from({ length: 45 }, (_, n) => ({
+        id: `m_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"a".repeat(4_000)}`),
+      })),
+      { id: "m_46", seq: 46, ...user("Latest question") },
+    ];
+    const seen: Array<number | undefined> = [];
+    const { result } = await turn(model, history, {
+      models: [{ adapter: model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000, slot: "main" }],
+      onVisibleMessages: ({ minSeq }) => void seen.push(minSeq),
+    });
+
+    expect(result.status).toBe("done");
+    expect(requests).toHaveLength(1);
+    const [sent] = requests;
+    const overhead = requestOverheadTokens(["system"], []);
+    expect(size(sent!) + overhead).toBeLessThanOrEqual(25_600);
+    expect(sent!.at(-1)).toMatchObject({ role: "user", content: "Latest question" });
+    // `search_chat_messages` gets the exact first kept seq of the smaller window.
+    const first = Number(text(sent![1]!).split(" ")[0]);
+    expect(seen.at(-1)).toBe(first + 1);
+    expect(logs.event("turn.compacted")).toHaveLength(1);
+    expect(logs.lines.join("")).not.toContain("Latest question");
+  });
+
+  it("keeps a 120,000-token limit for a 922,000-token Model", async () => {
+    const logs = spyLogs();
+    const { model, requests } = recorder({ text: "OK" });
+    // ~100,000 tokens: fits inside 120,000 without compacting.
+    const underHistory: History = [
+      ...Array.from({ length: 50 }, (_, n) => ({
+        id: `u_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"b".repeat(7_800)}`),
+      })),
+      { id: "u_51", seq: 51, ...user("Check") },
+    ];
+    await turn(model, underHistory, {
+      models: [{ adapter: model, vendor: "openai", modelId: "gpt-5.4", maxInput: 922_000, slot: "main" }],
+    });
+    expect(requests[0]).toHaveLength(51);
+    expect(logs.event("turn.compacted")).toEqual([]);
+
+    // ~140,000 tokens: compacts to <= 120,000 even though 80% of 922,000 is 737,600.
+    const over = recorder({ text: "OK" });
+    const overHistory: History = [
+      ...Array.from({ length: 70 }, (_, n) => ({
+        id: `o_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"b".repeat(8_000)}`),
+      })),
+      { id: "o_71", seq: 71, ...user("Check") },
+    ];
+    await turn(over.model, overHistory, {
+      models: [{ adapter: over.model, vendor: "openai", modelId: "gpt-5.4", maxInput: 922_000, slot: "main" }],
+    });
+    expect(size(over.requests[0]!)).toBeLessThanOrEqual(MAX_HISTORY_TOKENS);
+  });
+
+  it("keeps the 120,000 limit and 20,000 retry for an unknown Model and a custom provider", async () => {
+    spyLogs();
+    // Custom provider with unknown limit: 60,000 tokens passes without compaction.
+    const { model, requests } = recorder({ text: "OK" });
+    const mediumHistory: History = [
+      ...Array.from({ length: 30 }, (_, n) => ({
+        id: `c_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"c".repeat(8_000)}`),
+      })),
+      { id: "c_31", seq: 31, ...user("Custom") },
+    ];
+    await turn(model, mediumHistory, {
+      models: [
+        { adapter: model, vendor: "openai-compatible", modelId: "custom_abcdefghijklmnop/local-llm", maxInput: null },
+      ],
+    });
+    expect(requests[0]).toHaveLength(31);
+
+    // Unknown Model refusing at ~80,000 tokens retries below 20,000 tokens so a 32k unknown Model works.
+    const history: History = [
+      ...Array.from({ length: 40 }, (_, n) => ({ id: `r_${n + 1}`, seq: n + 1, ...report(n, 8_000) })),
+      { id: "u_41", seq: 41, ...user("Halo") },
+    ];
+    const { adapter, bodies } = openAi(tooLong, "Halo!");
+    const { result } = await turn(adapter, history, {
+      models: [{ adapter, vendor: "openai", modelId: "unknown-small-model", maxInput: null }],
+    });
+    expect(result.status).toBe("done");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.length).toBeLessThan(20_000 * 4);
+  });
+
+  it("shrinks proportionally after a refusal on a known Model and lifts the lowered limit after TTL", async () => {
+    spyLogs();
+    let nowMs = Date.UTC(2027, 0, 2, 10, 0, 0);
+    let saved: NonNullable<TurnDeps["compaction"]>["record"] = null;
+    // ~90,000 tokens on a known 922k Model (limit 120,000).
+    const history: History = [
+      ...Array.from({ length: 45 }, (_, n) => ({
+        id: `m_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"k".repeat(8_000)}`),
+      })),
+      { id: "m_46", seq: 46, ...user("Ask") },
+    ];
+    const first = openAi(tooLong, "Recovered");
+    const r1 = await turn(first.adapter, history, {
+      now: () => nowMs,
+      models: [{ adapter: first.adapter, vendor: "openai", modelId: "gpt-6-luna", maxInput: 922_000 }],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    expect(r1.result.status).toBe("done");
+    expect(first.bodies).toHaveLength(2);
+    expect(saved).not.toBeNull();
+    expect(saved!.overflow).toBe(true);
+    // Proportional (50% of ~90,000 = ~45,000), NOT fixed 20,000!
+    expect(saved!.maxTokens).toBeGreaterThan(30_000);
+    expect(saved!.maxTokens).toBeLessThan(60_000);
+    expect(saved!.overflowUntil).toBe(nowMs + OVERFLOW_LIMIT_TTL_MS);
+
+    // Advance past TTL: the lowered limit ends and the large Model returns to 120,000 without compacting at 60,000.
+    nowMs += OVERFLOW_LIMIT_TTL_MS + 1;
+    const grownHistory: History = [
+      ...history,
+      ...Array.from({ length: 20 }, (_, n) => ({
+        id: `g_${n + 1}`,
+        seq: 47 + n,
+        ...user(`extra ${n} ${"m".repeat(8_000)}`),
+      })),
+    ];
+    const afterTtl = recorder({ text: "Full window restored" });
+    const r2 = await turn(afterTtl.model, grownHistory, {
+      now: () => nowMs,
+      models: [{ adapter: afterTtl.model, vendor: "openai", modelId: "gpt-6-luna", maxInput: 922_000 }],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    expect(r2.result.status).toBe("done");
+    // The request exceeds the old lowered limit (~45k) because the full 120k limit is back!
+    expect(size(afterTtl.requests[0]!)).toBeGreaterThan(saved!.maxTokens);
+    expect(size(afterTtl.requests[0]!)).toBeLessThanOrEqual(MAX_HISTORY_TOKENS);
+  });
+
+  it("subtracts system prompts and tool JSON schemas from the limit and stays safe when overhead fills the window", async () => {
+    const logs = spyLogs();
+    // 32,000-token Model -> 25,600 total input limit.
+    // Long system prompt (~12,000 tokens = 48,000 chars) + 10 tools with large schemas (~4,000 tokens).
+    const longSystem = "S".repeat(48_000);
+    const bigTools: HarnessTool[] = Array.from({ length: 10 }, (_, i) => ({
+      name: `custom_tool_${i}`,
+      description: `Tool ${i} ` + "D".repeat(600),
+      actionClass: "read",
+      source: "builtin",
+      inputSchema: z.object({
+        query: z.string().describe("Q".repeat(400)),
+        filter: z.string().optional().describe("F".repeat(400)),
+      }),
+      label: () => `Tool ${i}`,
+      execute: async () => ({ ok: true }),
+    }));
+    const { model, requests } = recorder({ text: "Fits with tools" });
+    // ~18,000 tokens of messages: would fit in 25,600 alone, but NOT with ~16,000 tokens of overhead!
+    const history: History = [
+      ...Array.from({ length: 18 }, (_, n) => ({
+        id: `t_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"x".repeat(4_000)}`),
+      })),
+      { id: "t_19", seq: 19, ...user("Final ask") },
+    ];
+    const { result } = await turn(model, history, {
+      models: [{ adapter: model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000 }],
+      systemPrompts: [longSystem],
+      tools: bigTools,
+      policy: {
+        preset: "act-freely",
+        levels: { read: "allow", write: "ask", send: "ask", execute: "ask", spend: "ask", destructive: "ask" },
+        autoReview: false,
+        executeScopes: [],
+      },
+    });
+    expect(result.status).toBe("done");
+    const [sent] = requests;
+    const overhead = requestOverheadTokens([longSystem], bigTools);
+    expect(overhead).toBeGreaterThan(14_000);
+    expect(size(sent!) + overhead).toBeLessThanOrEqual(25_600);
+    expect(sent!.at(-1)).toMatchObject({ role: "user", content: "Final ask" });
+
+    // Extreme case: system prompt alone exceeds 25,600 tokens (~30,000 tokens).
+    // Must not produce a negative/zero limit, must keep newest User message and tool call pairs,
+    // and must not compact repeatedly with no effect on subsequent Model calls in the same turn.
+    const extremeLogs = spyLogs();
+    const extremeRequests: ModelMessage[][] = [];
+    const extremeModel = fakeText();
+    const stepTool: HarnessTool = {
+      name: "tiny_step",
+      description: "Run one step",
+      actionClass: "read",
+      source: "builtin",
+      inputSchema: z.object({ step: z.number() }),
+      label: () => "Step",
+      execute: async () => ({ ok: true }),
+    };
+    extremeModel.setResponses([
+      ({ request }: { request: TextOptions }) => {
+        extremeRequests.push(structuredClone(request.messages) as ModelMessage[]);
+        return { toolCalls: [{ id: "tc_ext_1", name: "tiny_step", input: { step: 1 } }] };
+      },
+      ({ request }: { request: TextOptions }) => {
+        extremeRequests.push(structuredClone(request.messages) as ModelMessage[]);
+        return { text: "Done despite huge prompt" };
+      },
+    ]);
+    const extremeHistory: History = [
+      ...Array.from({ length: 10 }, (_, n) => ({
+        id: `e_${n + 1}`,
+        seq: n + 1,
+        ...user(`old ${n} ${"z".repeat(2_000)}`),
+      })),
+      { id: "e_11", seq: 11, ...user("Newest user message " + "u".repeat(MIN_HISTORY_TOKENS * 6)) },
+    ];
+    const extremeResult = await turn(extremeModel, extremeHistory, {
+      models: [{ adapter: extremeModel, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000 }],
+      systemPrompts: ["H".repeat(120_000)],
+      tools: [stepTool],
+      policy: {
+        preset: "act-freely",
+        levels: { read: "allow", write: "ask", send: "ask", execute: "ask", spend: "ask", destructive: "ask" },
+        autoReview: false,
+        executeScopes: [],
+      },
+    });
+    expect(extremeResult.result.status).toBe("done");
+    expect(extremeRequests).toHaveLength(2);
+    // Call 1 evicted all 10 old messages and kept the newest User message.
+    expect(extremeRequests[0]!.some((m) => text(m).startsWith("Newest user message"))).toBe(true);
+    // Call 2 kept the newest User message AND the tool call + tool result pair, with no useless repeat compaction!
+    expect(extremeRequests[1]!.some((m) => text(m).startsWith("Newest user message"))).toBe(true);
+    expect(extremeRequests[1]!.some((m) => m.role === "assistant" && m.toolCalls?.[0]?.id === "tc_ext_1")).toBe(true);
+    expect(extremeRequests[1]!.some((m) => m.role === "tool" && m.toolCallId === "tc_ext_1")).toBe(true);
+    expect(extremeLogs.event("turn.compacted")).toHaveLength(1);
+    void logs;
+  });
+
+  it("keeps the prefix stable when system prompt size changes slightly between turns", async () => {
+    const logs = spyLogs();
+    let saved: NonNullable<TurnDeps["compaction"]>["record"] = null;
+    const history: History = [
+      ...Array.from({ length: 40 }, (_, n) => ({
+        id: `s_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"p".repeat(4_000)}`),
+      })),
+      { id: "s_41", seq: 41, ...user("Turn 1") },
+    ];
+    const r1 = recorder({ text: "Reply 1" });
+    await turn(r1.model, history, {
+      models: [{ adapter: r1.model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000 }],
+      systemPrompts: ["Base system prompt " + "a".repeat(2_000)],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    expect(logs.event("turn.compacted")).toHaveLength(1);
+
+    // Turn 2: system prompt grows by 400 tokens (+1,600 chars). Must NOT compact again; prefix stays identical.
+    const nextHistory: History = [
+      ...history,
+      { id: "s_42", seq: 42, role: "assistant", parts: [{ type: "text", content: "Reply 1" }] },
+      { id: "s_43", seq: 43, ...user("Turn 2") },
+    ];
+    const r2 = recorder({ text: "Reply 2" });
+    await turn(r2.model, nextHistory, {
+      models: [{ adapter: r2.model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000 }],
+      systemPrompts: ["Base system prompt " + "a".repeat(3_600)],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    expect(logs.event("turn.compacted")).toHaveLength(1);
+    expect(stablePrefixShare(r1.requests[0]!, r2.requests[0]!)).toBe(1);
+  });
+
+  it("fits on failover from a large Main Model to a small Backup Model without overwriting Main's record", async () => {
+    spyLogs();
+    const history: History = [
+      ...Array.from({ length: 160 }, (_, n) => ({
+        id: `f_${n + 1}`,
+        seq: n + 1,
+        ...user(`${n} ${"y".repeat(4_000)}`),
+      })),
+      { id: "f_161", seq: 161, ...user("Failover ask") },
+    ];
+    let saved: NonNullable<TurnDeps["compaction"]>["record"] = null;
+    const first = recorder({ text: "Main ok" });
+    await turn(first.model, history, {
+      models: [{ adapter: first.model, vendor: "openai", modelId: "gpt-6-luna", maxInput: 922_000, slot: "main" }],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    const mainRecord = structuredClone(saved);
+    expect(mainRecord).not.toBeNull();
+
+    const failingMain = recorder({ error: "503 Service Unavailable" });
+    const smallBackup = recorder({ text: "Backup ok" });
+    const { result } = await turn(failingMain.model, history, {
+      models: [
+        { adapter: failingMain.model, vendor: "openai", modelId: "gpt-6-luna", maxInput: 922_000, slot: "main" },
+        { adapter: smallBackup.model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000, slot: "backup" },
+      ],
+      compaction: {
+        record: saved,
+        save: (rec) => {
+          saved = rec;
+        },
+      },
+    });
+    expect(result.status).toBe("done");
+    expect(result.usedBackup).toBe(true);
+    expect(size(smallBackup.requests[0]!)).toBeLessThanOrEqual(25_600);
+    expect(saved).toEqual(mainRecord);
   });
 });
