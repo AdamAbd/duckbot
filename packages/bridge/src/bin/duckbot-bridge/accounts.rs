@@ -52,12 +52,36 @@ pub fn enter(setup: bool) -> io::Result<bool> {
         libc::umask(0o077);
     }
     let home = Path::new(HOME);
-    let create = !Path::new(OWNER).try_exists()?;
-    if create && !setup && !home.try_exists()? {
-        return Ok(false);
-    }
-    if create && (!setup || home.try_exists()?) {
-        return Err(io::Error::other("unrecognized directory"));
+    let create = match fs::symlink_metadata(OWNER) {
+        Ok(meta)
+            if meta.is_file()
+                && meta.uid() == 0
+                && meta.nlink() == 1
+                && meta.mode() & 0o7777 == 0o600 =>
+        {
+            false
+        }
+        Ok(_) => return Err(io::Error::other("invalid account record")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Err(e) => return Err(e),
+    };
+    if create {
+        // An interrupted setup has no reliable proof of ownership. Never adopt its accounts.
+        match home.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            _ => return Err(io::Error::other("unrecognized directory")),
+        }
+        for path in ["/etc/passwd", "/etc/group"] {
+            if fs::read_to_string(path)?
+                .lines()
+                .any(|row| matches!(row.split(':').next(), Some(BRIDGE | RUN)))
+            {
+                return Err(io::Error::other("account name in use"));
+            }
+        }
+        if !setup {
+            return Ok(false);
+        }
     }
     let (uid, gid) = account(BRIDGE, HOME, create)?;
     let (run, group) = account(RUN, "/nonexistent", create)?;
@@ -74,6 +98,7 @@ pub fn enter(setup: bool) -> io::Result<bool> {
     }
     let dir = home.symlink_metadata()?;
     if !dir.is_dir()
+        || dir.gid() != gid
         || dir.uid() != uid
         || dir.mode() & 0o7777 != 0o700
         || uid == run

@@ -12,6 +12,7 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::Duration;
 
+const SETUP: &str = "Linux setup is incomplete or unsafe. See the removal steps at https://github.com/AdamAbd/duckbot/blob/main/docs/architecture/bridge.md#linux-server";
 const STORAGE: &str = "Cannot access the Bridge data. Check the service account and keyring.";
 const BUSY: &str = "The Bridge is busy. Stop the running command and try again.";
 const ORIGIN: &str = "Enter the HTTPS address of your Duck Bot installation.";
@@ -63,7 +64,7 @@ pub fn run(command: &str) -> Result<i32> {
     if command == "pair" && (!io::stdin().is_terminal() || !io::stdout().is_terminal()) {
         return Err("Run duckbot pair in a terminal.");
     }
-    if !accounts::enter(command == "pair").map_err(|_| STORAGE)? {
+    if !accounts::enter(command == "pair").map_err(|_| SETUP)? {
         return Ok(if command == "status" {
             status(false)
         } else {

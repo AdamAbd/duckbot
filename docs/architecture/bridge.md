@@ -62,7 +62,13 @@ The command shows the Pairing code only on the terminal. Do not record this term
 Use `npx duckbot status` for the connection. Exit codes are 0 for online, 2 for offline and 1 for errors.
 Use `npx duckbot unpair` to remove local keys and folders, even offline. Remove the Desktop in Settings to revoke access.
 For full removal, stop the command and run these commands after Unpair.
-Use them only for accounts and data that Duck Bot created.
+
+If setup stops early, the next command can report an incomplete setup.
+Check the system account records and both paths below before removal.
+If setup never created the directory, skip Unpair.
+Remove only the accounts and files that you can identify as part of this installation.
+Skip missing items. If you cannot verify ownership, ask the administrator for help.
+After cleanup, run Pairing again.
 
 ```sh
 sudo userdel duckbot-run
@@ -83,7 +89,16 @@ node packages/cli/bridge-package.cjs "$VERSION" packages/bridge/target/release/d
 ```
 
 The staged CLI pins both optional packages to the same version. The CLI stays private until the owner approves release.
-The owner must release both native packages before the CLI. No install script runs.
+No install script runs. The Worker sets `DUCKBOT_CLI_RELEASED` to `off` by default in production.
+Development and tests use `on`. Settings reads the value from the Computers response.
+An older Worker or a missing value keeps command line setup hidden.
+
+1. Publish both Linux native packages.
+2. Publish `duckbot` at the same version.
+3. Run `npm view duckbot`. Check the publisher, version and native dependencies.
+4. Set `DUCKBOT_CLI_RELEASED=on` for the Worker and apply the configuration.
+
+Set the value to `off` to hide the command again. Desktop and mobile need no new build.
 
 ## Desktop sleep
 

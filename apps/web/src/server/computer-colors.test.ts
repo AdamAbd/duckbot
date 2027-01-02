@@ -238,3 +238,14 @@ it("masks each operator-disabled function without changing the paired Desktop", 
     expect(await desktopView("user_1", id)).toEqual(initial);
   }
 });
+
+it("requires an explicit release before advertising the CLI to clients", async () => {
+  try {
+    for (const value of [undefined, "off", "false", "on"]) {
+      h.env["DUCKBOT_CLI_RELEASED"] = value;
+      expect((await computersView("user_1")).cliReleased).toBe(value === "on");
+    }
+  } finally {
+    delete h.env["DUCKBOT_CLI_RELEASED"];
+  }
+});

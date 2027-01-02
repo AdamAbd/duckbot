@@ -70,6 +70,25 @@ try:
     children.append(relay)
     origin = relay.stdout.readline().strip()
     assert origin.startswith("http://127.0.0.1:")
+    # Reproduce a power loss after each privileged create. Never adopt an existing account.
+    for step in range(3):
+        if step < 2:
+            home = str(root) if step == 0 else "/nonexistent"
+            sp.run(["useradd", "--system", "--user-group", "--home-dir", home, "--no-create-home",
+                    "--shell", "/usr/sbin/nologin", accounts[step]], check=True)
+        else:
+            ids = [str(i) for name in accounts[:2] for i in pwd.getpwnam(name)[2:4]]
+            owner.write_text(":".join(ids))
+            owner.chmod(0o600)
+        pair, tty = start()
+        finish(pair, tty)
+        assert pair.returncode == 1 and b"incomplete" in logs[-1] and b"bridge.md#linux-server" in logs[-1]
+        assert not root.exists() and owner.exists() == (step == 2)
+        assert (accounts[1] in [a.pw_name for a in pwd.getpwall()]) == (step > 0)
+    owner.unlink()
+    for name in accounts[:2]:
+        sp.run(["userdel", name], check=True)
+    print("PASS setup stopped after each of the three steps")
     assert b"Offline" in cli("status", 2)
     os.umask(0)
     pair, tty = start()

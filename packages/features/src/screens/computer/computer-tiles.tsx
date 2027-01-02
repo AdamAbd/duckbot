@@ -75,17 +75,20 @@ export function ComputerTile({
 const download = "https://github.com/AdamAbd/duckbot/releases";
 
 export function AddDesktop({
+  cliReleased,
   empty,
   onPair,
   onOpen,
 }: {
   empty: boolean;
   onPair: () => void;
+  cliReleased: boolean;
   onOpen: (params: Record<string, string>) => void;
 }) {
   const [step, setStep] = useState<"choose" | "code" | null>(null);
   const platform = usePlatform();
   const mobile = platform.kind === "mobile";
+  if (!cliReleased) return <AddTile empty={empty} onPair={onPair} />;
   const install = async () => {
     if (platform.kind === "desktop") {
       setStep(null);
@@ -160,23 +163,29 @@ function AddTile({
 }: {
   empty: boolean;
   onPair: () => void;
-  onCode: () => void;
-  install: () => void;
+  onCode?: () => void;
+  install?: () => void;
 }) {
   const { kind } = usePlatform();
   return empty ? (
     <Box className="flex min-h-[150px] flex-col-reverse overflow-hidden md:flex-row rounded-surface border border-border bg-card shadow-solid-card">
       <Box className="flex min-w-0 flex-1 flex-col items-start justify-center gap-0.5 p-[18px]">
-        <Text className="text-sm font-medium">Add a desktop</Text>
+        <Text className="text-sm font-medium">{onCode ? "Add a desktop" : "No Desktop yet"}</Text>
         <Text className="text-sm text-muted-foreground">Install Duck Bot there and sign in. It shows up here.</Text>
-        <Box className="mt-3 flex flex-row flex-wrap gap-2">
-          <Button size="sm" onClick={install}>
-            {kind === "desktop" ? "Pair a Desktop" : kind === "mobile" ? "Share app link" : "Download app"}
+        {onCode && install ? (
+          <Box className="mt-3 flex flex-row flex-wrap gap-2">
+            <Button size="sm" onClick={install}>
+              {kind === "desktop" ? "Pair a Desktop" : kind === "mobile" ? "Share app link" : "Download app"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={onCode}>
+              Use command line
+            </Button>
+          </Box>
+        ) : (
+          <Button className="mt-3" size="sm" onClick={onPair}>
+            Pair a Desktop
           </Button>
-          <Button size="sm" variant="outline" onClick={onCode}>
-            Use command line
-          </Button>
-        </Box>
+        )}
       </Box>
       <DesktopIllustration />
     </Box>
@@ -192,7 +201,7 @@ function AddTile({
           Add a desktop
         </Text>
         <Text as="span" className="text-sm font-normal text-muted-foreground">
-          Install Duck Bot Desktop or the command line.
+          {onCode ? "Install Duck Bot Desktop or the command line." : "Install Duck Bot Desktop and sign in."}
         </Text>
       </Box>
       <Icon as={ChevronRight} className="size-4" />

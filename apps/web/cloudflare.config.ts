@@ -207,6 +207,9 @@ export default defineConfig(({ mode }) => {
           : {}),
 
         ADMIN_OWNER_ID: e2eVar(isProduction ? (process.env.ADMIN_OWNER_ID ?? "") : local("ADMIN_OWNER_ID")),
+        DUCKBOT_CLI_RELEASED: bindings.text(
+          isProduction ? (process.env.DUCKBOT_CLI_RELEASED ?? "off") : local("DUCKBOT_CLI_RELEASED", "on"),
+        ),
         DISABLED_COMPUTER_CAPABILITIES: bindings.text(
           isProduction ? (process.env.DISABLED_COMPUTER_CAPABILITIES ?? "") : local("DISABLED_COMPUTER_CAPABILITIES"),
         ),

@@ -260,5 +260,5 @@ export async function computersView(userId: string, refresh = false): Promise<Co
           screenInput: availableCapabilities({ screenInput: true }, env.DISABLED_COMPUTER_CAPABILITIES).screenInput,
         };
     }
-  return { desktops, computer, sandboxes };
+  return { desktops, computer, sandboxes, cliReleased: env.DUCKBOT_CLI_RELEASED === "on" };
 }

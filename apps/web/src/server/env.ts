@@ -6,6 +6,7 @@ export interface WebEnv extends HarnessEnv {
   OWNER_SETUP?: "pending";
   RELEASE_VERSION: string;
   TRUSTED_ORIGINS?: string;
+  DUCKBOT_CLI_RELEASED?: string;
   DISABLED_COMPUTER_CAPABILITIES?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_URL?: string;

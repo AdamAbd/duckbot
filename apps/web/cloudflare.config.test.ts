@@ -108,3 +108,13 @@ it("includes every production binding for an installer server with Web Push and 
     .sort();
   expect(names).toEqual([...Object.keys(config.env), "OWNER_SETUP"].sort());
 });
+
+it("offers server Pairing only after release in production", () => {
+  vi.stubEnv("DUCKBOT_CLI_RELEASED", undefined);
+  expect(production().env.DUCKBOT_CLI_RELEASED).toMatchObject({ value: "off" });
+  for (const mode of ["development", "test"]) {
+    expect(config({ mode, isPreview: false }).worker.env.DUCKBOT_CLI_RELEASED).toMatchObject({ value: "on" });
+  }
+  vi.stubEnv("DUCKBOT_CLI_RELEASED", "on");
+  expect(production().env.DUCKBOT_CLI_RELEASED).toMatchObject({ value: "on" });
+});

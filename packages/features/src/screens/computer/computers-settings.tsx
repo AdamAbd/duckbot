@@ -199,14 +199,18 @@ export function ComputersSettings({
               ))}
             </Box>
           ) : null}
-          <AddDesktop empty={desktops.length === 0} onPair={onPair} onOpen={openDetails} />
+          <AddDesktop
+            cliReleased={data.cliReleased === true}
+            empty={desktops.length === 0}
+            onPair={onPair}
+            onOpen={openDetails}
+          />
           {!desktops.length && local && !local.status?.desktopId ? <DesktopFolders /> : null}
         </Box>
       ) : (
         <Box className="flex flex-col gap-3">
-          <SectionHeader title="Desktops" action={!onOpen && desktops.length > 0 ? pairButton : undefined} />
-          {onOpen ? <AddDesktop empty={!desktops.length} onPair={onPair} onOpen={onOpen} /> : null}
-          {desktops.length === 0 && !onOpen ? (
+          <SectionHeader title="Desktops" action={desktops.length > 0 ? pairButton : undefined} />
+          {desktops.length === 0 ? (
             <>
               {local && !local.status?.desktopId ? <DesktopFolders /> : null}
               <InlineEmpty
