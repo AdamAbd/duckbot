@@ -5,7 +5,7 @@ import { useRealtimeChat } from "@tanstack/ai-react";
 import { MessageSquare, Mic, MicOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
-import type { LiveCallProps } from "./live-call.types";
+import type { LiveCallCloseReason, LiveCallProps } from "./live-call.types";
 
 const NOTICE = "live.openai";
 const bars = [4, 24, 9, 6, 11, 16, 20, 26, 13, 7, 15, 5, 10, 28, 14, 21, 8, 5, 11, 6];
@@ -18,6 +18,9 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
   const [captions, setCaptions] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const ended = useRef(false);
+  const connected = useRef(false);
+  // A channel can close before React renders the last finalized message.
+  const words = useRef<string[]>([]);
   const chat = useRealtimeChat({
     adapter: liveAdapter,
     voice,
@@ -27,15 +30,21 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
       if (expiresAt <= Date.now() || ended.current || !user.isOpen) throw new Error("Call unavailable");
       return { token, expiresAt, provider: "openai", config: { model } };
     },
+    onMessage: (message) => {
+      const text = message.parts
+        .map((part) => (part.type === "audio" ? part.transcript : part.type === "text" ? part.content : ""))
+        .join("")
+        .trim();
+      if (text) words.current.push((message.role === "user" ? "You" : name) + ": " + text);
+    },
     onConnect: () => {
+      connected.current = true;
       user.set(NOTICE, "1");
       onConnected?.();
     },
     onError: (error) => {
-      if (ended.current) return;
-      ended.current = true;
-      void chat.disconnect();
-      onClose(error.message.includes("Microphone access required") ? "blocked" : "failed");
+      if (connected.current && error.name === "OpenAIRealtimeEventError") return;
+      finish(connected.current ? "ended" : error.message.includes("Microphone access required") ? "blocked" : "failed");
     },
   });
   const { connect, disconnect, status } = chat;
@@ -71,21 +80,17 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
     const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => clearInterval(timer);
   }, [status]);
-  const words = chat.messages.flatMap((message) => {
-    const text = message.parts
-      .map((part) => (part.type === "audio" ? part.transcript : part.type === "text" ? part.content : ""))
-      .join("")
-      .trim();
-    return text ? [(message.role === "user" ? "You" : name) + ": " + text] : [];
-  });
-  function end() {
+  function finish(reason?: LiveCallCloseReason) {
     if (ended.current) return;
     ended.current = true;
     void disconnect();
-    onClose();
-    if (words.length)
-      void api.saveCall(bot, words.join("\n\n")).catch(() => toast.error("Couldn’t save the words of this call."));
+    onClose(reason);
+    if (connected.current && words.current.length)
+      void api
+        .saveCall(bot, words.current.join("\n\n"))
+        .catch(() => toast.error("Couldn’t save the words of this call."));
   }
+  const end = () => finish();
   if (status !== "connected")
     return (
       <ActionDialog
@@ -129,7 +134,10 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
     <div className="w-full max-w-chat-column rounded-3xl border bg-card p-4 text-sm shadow-md">
       {captions ? (
         <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
-          {chat.pendingAssistantTranscript ?? chat.pendingUserTranscript ?? words.at(-1) ?? "Waiting for words…"}
+          {chat.pendingAssistantTranscript ??
+            chat.pendingUserTranscript ??
+            words.current.at(-1) ??
+            "Waiting for words…"}
         </div>
       ) : null}
       <div className="flex items-center gap-2 md:gap-4">

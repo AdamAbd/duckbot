@@ -778,6 +778,29 @@ const GATEWAY_ENV = {
   AI_GATEWAY_TOKEN: "sample-gateway-token-0265",
 };
 
+describe("Live Call (#493)", () => {
+  it("keeps speaker lines together in separate chat messages", async () => {
+    const bot = setup().boot();
+    const first = "You: " + "word ".repeat(5000).trim();
+    const last = "Chief: " + "more ".repeat(2500).trim();
+    await bot.saveCall(first + "\n\n" + last);
+    expect((await bot.listMessages()).map(messageText)).toEqual(["Live Call\n\n" + first, "Live Call\n\n" + last]);
+  });
+
+  it("redacts before splitting a single long speaker line and keeps its label", async () => {
+    const t = setup();
+    Object.assign(t.hub, { secretValuesForRedaction: async () => ["private phrase"] });
+    const bot = t.boot();
+    const first = "word ".repeat(6396);
+    await bot.saveCall("You: " + first + "private phrase " + "last ".repeat(20).trim());
+    const messages = (await bot.listMessages()).map(messageText);
+    expect(messages).toHaveLength(2);
+    const prefix = "Live Call\n\nYou: ";
+    expect(messages.every((m) => m.startsWith(prefix) && m.length <= 32000)).toBe(true);
+    expect(messages.map((m) => m.slice(prefix.length)).join(" ")).toBe(first + "[secret] " + "last ".repeat(20).trim());
+  });
+});
+
 describe("Speak to type (#213)", () => {
   const KEY = "sample-openai-key-0001";
   const WORDS = "Move the meeting to Friday";

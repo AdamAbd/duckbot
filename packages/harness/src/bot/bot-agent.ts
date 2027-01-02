@@ -34,7 +34,8 @@ import {
   isMcpServerOn,
   canonicalJson,
   channelObjectName,
-  MAX_USER_MESSAGE_CHARS,
+  MAX_CALL_CHARS,
+  liveCallMessages,
   DEFAULT_THREAD_ID,
   DelegationAction,
   groupObjectName,
@@ -5280,11 +5281,14 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Client text always has the User role. It cannot create an assistant message or start a Run. */
   async saveCall(words: string) {
     return rpc(async () => {
-      if (!words.trim() || words.length > MAX_USER_MESSAGE_CHARS) throw codedError("bad_request", "Invalid call text.");
+      if (!words.trim() || words.length > MAX_CALL_CHARS) throw codedError("bad_request", "Invalid call text.");
       const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
       if (this.deletion) throw codedError("not_found", "Bot not found");
       const text = redactLikelySecrets(redactSecrets(words, values));
-      const { id } = this.appendMessage(DEFAULT_THREAD_ID, "user", [userText("Live Call\n\n" + text, undefined)], null);
+      let id = "";
+      for (const message of liveCallMessages(text)) {
+        id = this.appendMessage(DEFAULT_THREAD_ID, "user", [userText(message, undefined)], null).id;
+      }
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: DEFAULT_THREAD_ID, messageId: id }));
       return { id };
     });

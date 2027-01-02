@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { API, ApiClientProvider, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -17,6 +17,7 @@ beforeEach(() => {
   mic = fakeMicrophone();
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   mic.remove();
   vi.unstubAllGlobals();
@@ -25,10 +26,25 @@ afterEach(() => {
 function open(expiresAt = Date.now() + 300000) {
   const storage = fakeStorage();
   const close = vi.fn();
-  const channel = { onopen: () => {}, send: vi.fn(), close: vi.fn(), readyState: "open" };
+  const channel = {
+    onmessage: (_event: MessageEvent) => {},
+    onerror: () => {},
+    onclose: () => {},
+    onopen: () => {},
+    send: vi.fn(),
+    close: vi.fn(),
+    readyState: "open",
+  };
+  const peer = { connectionState: "connected", onconnectionstatechange: () => {} };
   vi.stubGlobal(
     "RTCPeerConnection",
     class {
+      get connectionState() {
+        return peer.connectionState;
+      }
+      set onconnectionstatechange(handler: () => void) {
+        peer.onconnectionstatechange = handler;
+      }
       iceGatheringState = "complete";
       createDataChannel = () => channel;
       addTrack = () => {};
@@ -41,7 +57,8 @@ function open(expiresAt = Date.now() + 300000) {
   const exchange = vi.fn(async () => new Response("answer"));
   vi.stubGlobal("fetch", exchange);
   const liveToken = vi.fn(async () => ({ token: "ek_fake", expiresAt, model: "gpt-realtime" }));
-  const client = fakeClient({ me: async () => ({ user: USER, bots: [] }), liveToken } as never);
+  const saveCall = vi.fn(async (_bot: string, _words: string) => ({ id: "saved" }));
+  const client = fakeClient({ saveCall, me: async () => ({ user: USER, bots: [] }), liveToken } as never);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const page = (bot: string) => (
@@ -66,7 +83,23 @@ function open(expiresAt = Date.now() + 300000) {
     </QueryClientProvider>
   );
   const view = render(page("chief"));
-  return { onClose, liveToken, close, exchange, qc, storage, change: () => view.rerender(page("other")) };
+  const emit = (event: object) => channel.onmessage(new MessageEvent("message", { data: JSON.stringify(event) }));
+  const say = (transcript: string) =>
+    emit({ type: "conversation.item.input_audio_transcription.completed", transcript });
+  return {
+    peer,
+    channel,
+    say,
+    emit,
+    saveCall,
+    onClose,
+    liveToken,
+    close,
+    exchange,
+    qc,
+    storage,
+    change: () => view.rerender(page("other")),
+  };
 }
 it("starts nothing on Not now", async () => {
   const { liveToken } = open();
@@ -119,5 +152,79 @@ it.each(["End", "pagehide", "logout", "chat"])("closes the microphone and peer o
   if (exit === "chat") change();
   if (exit === "pagehide") expect(onClose).toHaveBeenCalled();
   await waitFor(() => expect(close).toHaveBeenCalled());
+  expect(mic.open()).toBe(0);
+});
+
+async function connectedCall() {
+  const call = open();
+  fireEvent.click(await screen.findByText("Start"));
+  await screen.findByText("Listening");
+  return call;
+}
+
+it.each(["channel error", "channel close", "peer failure"])("saves the last words once on %s", async (failure) => {
+  const { channel, peer, say, saveCall, onClose, close } = await connectedCall();
+  act(() => {
+    say("One last word.");
+    if (failure === "channel error") channel.onerror();
+    if (failure === "channel close") channel.onclose();
+    if (failure === "peer failure") {
+      peer.connectionState = "failed";
+      peer.onconnectionstatechange();
+    }
+  });
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith("ended"));
+  act(() => channel.onclose());
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: One last word.");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(close).toHaveBeenCalled();
+  expect(mic.open()).toBe(0);
+});
+
+it("keeps listening after a recoverable OpenAI error", async () => {
+  const { emit, say, onClose, saveCall } = await connectedCall();
+  act(() => emit({ type: "error", error: { type: "invalid_request_error", message: "Invalid event" } }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mic.open()).toBe(1);
+  act(() => say("Still here."));
+  fireEvent.click(screen.getByLabelText("End call"));
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: Still here.");
+});
+
+it("saves a long call at speaker boundaries without dropping words", async () => {
+  const { say, saveCall } = await connectedCall();
+  const first = "word ".repeat(5000).trim();
+  const last = "more ".repeat(2500).trim();
+  act(() => {
+    say(first);
+    say(last);
+  });
+  fireEvent.click(screen.getByLabelText("End call"));
+  const words = "You: " + first + "\n\nYou: " + last;
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", words);
+  expect(API.saveCall.body.safeParse({ words }).success).toBe(true);
+});
+
+it("allows a brief peer interruption but ends a sustained one", async () => {
+  const { peer, onClose, say, saveCall } = await connectedCall();
+  vi.useFakeTimers();
+  act(() => {
+    peer.connectionState = "disconnected";
+    peer.onconnectionstatechange();
+    vi.advanceTimersByTime(1000);
+    peer.connectionState = "connected";
+    peer.onconnectionstatechange();
+    vi.advanceTimersByTime(11000);
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(mic.open()).toBe(1);
+  act(() => {
+    say("After recovery");
+    peer.connectionState = "disconnected";
+    peer.onconnectionstatechange();
+    vi.advanceTimersByTime(10000);
+  });
+  expect(onClose).toHaveBeenCalledExactlyOnceWith("ended");
+  expect(saveCall).toHaveBeenCalledExactlyOnceWith("chief", "You: After recovery");
   expect(mic.open()).toBe(0);
 });

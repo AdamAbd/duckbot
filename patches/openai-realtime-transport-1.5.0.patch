@@ -1,0 +1,47 @@
+diff --git a/dist/esm/realtime/adapter.js b/dist/esm/realtime/adapter.js
+--- a/dist/esm/realtime/adapter.js
++++ b/dist/esm/realtime/adapter.js
+@@ -87,4 +87,5 @@
+ 		onOpen: () => emit("status_change", { status: "connected" }),
+ 		onError: (error) => emit("error", { error }),
++		onClose: () => emit("error", { error: new Error("Realtime channel closed") }),
+ 		abortSignal: connectOptions?.abortSignal,
+ 		autoCapture: connectOptions?.autoCapture
+@@ -218,5 +219,5 @@
+ 			case "error": {
+ 				const error = event.error;
+-				emit("error", { error: new Error(error.message || "Unknown error") });
++				emit("error", { error: Object.assign(new Error(error.message || "Unknown error"), { name: "OpenAIRealtimeEventError" }) });
+ 				break;
+ 			}
+diff --git a/dist/esm/realtime/webrtc-transport.js b/dist/esm/realtime/webrtc-transport.js
+--- a/dist/esm/realtime/webrtc-transport.js
++++ b/dist/esm/realtime/webrtc-transport.js
+@@ -37,4 +37,5 @@
+ 		if (!isClosedLocally) flushPendingEvents();
+ 	};
++	let disconnectTimer;
+ 	const dataChannelReady = new Promise((resolve, reject) => {
+ 		channel.onopen = () => {
+@@ -43,4 +44,14 @@
+ 			options.onOpen();
+ 			resolve();
++		};
++		const connectionLost = () => {
++			if (isClosedLocally) return;
++			if (isChannelOpen) options.onClose?.();
++			else reject(new Error("WebRTC connection failed"));
++		};
++		pc.onconnectionstatechange = () => {
++			clearTimeout(disconnectTimer);
++			if (pc.connectionState === "failed") connectionLost();
++			if (pc.connectionState === "disconnected") disconnectTimer = setTimeout(connectionLost, 10000);
+ 		};
+ 		channel.onclose = () => {
+@@ -178,4 +189,6 @@
+ 	async function close() {
+ 		isClosedLocally = true;
++		clearTimeout(disconnectTimer);
++		pc.onconnectionstatechange = null;
+ 		if (localStream) {
+ 			stopTracks(localStream);

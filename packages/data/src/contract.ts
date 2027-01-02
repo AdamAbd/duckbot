@@ -5,7 +5,7 @@ import {
   PictureOptions,
   PictureView,
   SpeechVoice,
-  MAX_USER_MESSAGE_CHARS,
+  MAX_CALL_CHARS,
   Transcription,
   UploadChatFile,
   AutoPairResponse,
@@ -585,7 +585,7 @@ export const API = {
   saveCall: route({
     method: "PUT",
     path: "/api/bots/:bot/live",
-    body: z.object({ words: z.string().trim().min(1).max(MAX_USER_MESSAGE_CHARS) }),
+    body: z.object({ words: z.string().trim().min(1).max(MAX_CALL_CHARS) }),
     response: z.object({ id: z.string() }),
     summary: "Save the words of a completed Live Call in chat.",
   }),

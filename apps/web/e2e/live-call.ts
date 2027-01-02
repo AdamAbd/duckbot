@@ -138,7 +138,19 @@ export async function liveCall(
   b.clickButton("End call");
   b.waitFor("window.closedPeer && window.track.stopped");
   b.waitText("A daffodil.");
+  b.js("window.join=null; window.closedPeer=false; true");
+  b.clickButton("Start a Live Call");
+  await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
+  b.js("window.join()??true");
+  b.waitText("Listening");
+  emit("error", { error: { type: "invalid_request_error", message: "Invalid event" } });
+  emit("conversation.item.input_audio_transcription.completed", { transcript: "The last words." });
+  b.js("window.channel.onclose()??true");
+  b.waitFor("window.closedPeer && window.track.stopped");
+  b.waitText("The call ended.");
+  b.waitText("The last words.");
   visit();
   b.waitText("Name a flower.", 60000);
   b.waitText("A daffodil.");
+  b.waitText("The last words.");
 }

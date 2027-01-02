@@ -100,7 +100,17 @@ The server checks the session and Bot before it gets a five-minute token with th
 The Surface uses the token for WebRTC. Duck Bot does not store the sound.
 
 The call replaces the Composer. The User can mute the microphone, show captions, or end the call.
-When the User ends the call, Duck Bot saves the final words as one User message with speaker names.
+A recoverable OpenAI error leaves the call open. WebRTC has ten seconds to recover from a temporary disconnection.
+If the connection fails or OpenAI closes the channel, Duck Bot stops the microphone and shows `The call ended.`
+Duck Bot saves the final words with speaker names when the User ends the call or the connection ends.
+The server accepts up to 1,000,000 characters per call. It removes Secrets before it splits the text.
+It starts another User message if the next speaker line takes the message above 32,000 characters.
+It also splits a single long line if necessary. A Toast reports a save failure.
+
+The OpenAI adapter in TanStack AI 1.5.0 hides remote channel closure and treats server and transport errors alike.
+The Bun patch for this version reports channel closure and WebRTC failure. It identifies OpenAI error events separately.
+Remove the patch when the adapter provides these signals. Run the fake peer tests before you update the adapter.
+
 Leaving the chat, closing the page, or signing out stops the call without a save.
 Live Calls have no tools, Approvals, or access to earlier chat messages.
 

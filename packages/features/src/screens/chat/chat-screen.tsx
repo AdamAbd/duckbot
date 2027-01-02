@@ -110,6 +110,7 @@ import { useSeenMessages } from "../bots/contacts";
 import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
+import type { LiveCallCloseReason } from "./live-call.types";
 import { LiveCall } from "./live-call";
 import { blockedMicrophone, isRecording, useDictation } from "./use-dictation";
 import { useReadAloud, useSpeechPlayer } from "./use-read-aloud";
@@ -203,7 +204,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const draftStore = useComposerDraft(draftKey, nav.focused);
   const [quote, setQuote] = useQuoteDraft(draftKey);
   const dictation = useDictation(draftKey, [bot]);
-  const [call, setCall] = useState<"joining" | "active" | "blocked" | "failed" | null>(null);
+  const [call, setCall] = useState<"joining" | "active" | LiveCallCloseReason | null>(null);
   const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation) || call === "active" || call === "joining");
   const readAloud = useReadAloud(
     draftKey,
@@ -909,8 +910,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
                 dictation.dictation ??
                 (call === "blocked"
                   ? blockedMicrophone(platform.openMicrophoneSettings, false, closeCall, startCall)
-                  : call === "failed"
-                    ? { state: "line", icon: "alert", text: "Can’t start the call.", onCancel: closeCall }
+                  : call === "failed" || call === "ended"
+                    ? {
+                        state: "line",
+                        icon: "alert",
+                        text: call === "ended" ? "The call ended." : "Can’t start the call.",
+                        onCancel: closeCall,
+                      }
                     : undefined)
               }
               onMic={uploads.sending || editing ? undefined : dictation.onMic}
