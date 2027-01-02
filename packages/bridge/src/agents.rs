@@ -286,7 +286,13 @@ pub(crate) mod tests {
     pub fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // A test on another thread can fork while this process has the script open for writing. The
+        // child keeps that descriptor until its exec, and Linux then refuses to start the script
+        // (ETXTBSY). Only `cp` opens the script for writing, so no fork of this process inherits it.
+        let source = dir.join(format!("{name}.source"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
+        assert!(std::process::Command::new("cp").arg(&source).arg(&path).status().unwrap().success());
+        std::fs::remove_file(&source).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
     }
@@ -308,7 +314,9 @@ pub(crate) mod tests {
                 fi
                 [ "$*" = update ] || exit 1
                 {body}"#));
-            assert_eq!(update(&locator, Agent::Codex, Duration::from_millis(250)).await.as_deref(), expected);
+            // Only the endless script needs a short limit. A busy machine can need longer for the others.
+            let limit = if body.starts_with("while") { Duration::from_millis(250) } else { STATUS_TIMEOUT };
+            assert_eq!(update(&locator, Agent::Codex, limit).await.as_deref(), expected);
         }
     }
 
