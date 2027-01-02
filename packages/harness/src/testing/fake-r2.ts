@@ -1,5 +1,6 @@
 /** Test-only R2 bucket in memory, with the rules of R2 for an upload in parts. */
 interface Stored {
+  etag?: string;
   bytes: Uint8Array;
   options: { httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> };
 }
@@ -15,7 +16,7 @@ export class FakeR2 {
   private count = 0;
 
   private bytes(value: string | Uint8Array): Uint8Array {
-    const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value.slice();
+    const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
     this.largest = Math.max(this.largest, bytes.length);
     return bytes;
   }
@@ -31,9 +32,14 @@ export class FakeR2 {
     };
   }
 
-  async put(key: string, value: string | Uint8Array, options: Stored["options"] = {}) {
+  async put(key: string, value: string | Uint8Array, options: Stored["options"] & { onlyIf?: R2Conditional } = {}) {
     await this.before(`put ${key}`);
-    this.objects.set(key, { bytes: this.bytes(value), options });
+    const current = this.objects.get(key);
+    if (options.onlyIf?.etagDoesNotMatch === "*" && current) return null;
+    if (options.onlyIf?.etagMatches && current?.etag !== options.onlyIf.etagMatches) return null;
+    const etag = crypto.randomUUID();
+    this.objects.set(key, { bytes: this.bytes(value), options, etag });
+    return { etag };
   }
   async get(key: string, { range }: { range?: { offset: number; length: number } } = {}) {
     await this.before(`get ${key}`);
@@ -43,7 +49,7 @@ export class FakeR2 {
   async head(key: string) {
     await this.before(`head ${key}`);
     const stored = this.objects.get(key);
-    return stored ? { key, size: stored.bytes.length } : null;
+    return stored ? { key, etag: stored.etag, ...stored.options, size: stored.bytes.length } : null;
   }
   async delete(keys: string | string[]) {
     await this.before(`delete ${String(keys)}`);
@@ -53,7 +59,10 @@ export class FakeR2 {
   async list({ prefix = "", limit = 2, startAfter = "" }: { prefix?: string; limit?: number; startAfter?: string }) {
     await this.before(`list ${prefix}`);
     const keys = [...this.objects.keys()].filter((k) => k.startsWith(prefix) && k > startAfter).sort();
-    return { objects: keys.slice(0, limit).map((key) => ({ key })), truncated: keys.length > limit };
+    return {
+      objects: keys.slice(0, limit).map((key) => ({ key, etag: this.objects.get(key)?.etag })),
+      truncated: keys.length > limit,
+    };
   }
   async createMultipartUpload(key: string, options: Stored["options"] = {}) {
     await this.before(`create ${key}`);

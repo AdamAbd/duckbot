@@ -482,6 +482,8 @@ const ShareResult = z.discriminatedUnion("action", [
   z.object({ action: z.literal("saved"), link: ShareLink.nullable() }),
 ]);
 
+const BackupSummary = z.object({ id: z.string(), created: z.number(), release: z.string(), migration: z.string() });
+
 export const API = {
   getShare: route({
     method: "GET",
@@ -657,6 +659,27 @@ export const API = {
     body: undefined,
     response: z.instanceof(Blob),
     summary: "As `readAloud`, for a Bot post or reply of a Channel.",
+  }),
+  backups: route({
+    method: "GET",
+    path: "/api/backups",
+    body: undefined,
+    response: z.array(BackupSummary),
+    summary: "List checked backups for the owner.",
+  }),
+  backup: route({
+    method: "GET",
+    path: "/api/backups/:id",
+    body: undefined,
+    response: BackupSummary,
+    summary: "Read the details of a checked backup.",
+  }),
+  startBackup: route({
+    method: "POST",
+    path: "/api/backups",
+    body: z.object({}),
+    response: BackupSummary,
+    summary: "Make and check a backup.",
   }),
   health: route({
     method: "GET",

@@ -1,3 +1,4 @@
+import { backupPage, gateBackup, pause, resume, type Lease } from "../account/backup";
 import { agentStub } from "../rpc";
 import { guardEvents } from "../observability/events";
 import {
@@ -252,8 +253,18 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
   async command(desktopId: string, name: BridgeCommandName | BridgeReservedCommand, payload: unknown) {
     return this.core.command(desktopId, name, payload);
   }
+  async pauseBackup(lease: Lease) {
+    pause(this.ctx.storage, lease, await this.ctx.storage.getAlarm());
+  }
+  async readBackup(id: string, cursor?: string) {
+    return backupPage(this.ctx.storage, id, cursor);
+  }
+  async resumeBackup(id: string) {
+    resume(this.ctx.storage, id);
+  }
 }
 
+gateBackup(DesktopRelay.prototype);
 guardEvents(
   "DesktopRelay",
   DesktopRelay.prototype,

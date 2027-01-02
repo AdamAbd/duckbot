@@ -140,6 +140,7 @@ async function install({
     progress(2);
     await create("kv", "storage/kv/namespaces", "title", "id");
     await create("bucket", "r2/buckets", "name", "creation_date");
+    await create("backups", "r2/buckets", "name", "creation_date");
     progress(3);
     await create("index", "vectorize/v2/indexes", "name", "created_on", {
       config: { dimensions: 384, metric: "cosine" },

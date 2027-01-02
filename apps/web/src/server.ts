@@ -1,3 +1,5 @@
+import { backupRequest, nightly, waitForCopy } from "./server/backup/service";
+import { getSession } from "./server/auth";
 import { failEvent, logEvent } from "@duckbot/harness";
 import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
 import { canOpenAdmin } from "./server/admin";
@@ -26,13 +28,30 @@ async function workerEvent<T>(event: string, handle: () => T | Promise<T>): Prom
 }
 
 export default {
-  async scheduled() {
+  async scheduled(controller?: ScheduledController) {
     if (env.OWNER_SETUP && !(await registered())) return;
+    if (env.BACKUPS) {
+      try {
+        const copy = await nightly(env, new Date(controller?.scheduledTime ?? Date.now()));
+        if (copy) logEvent("info", "backup.checked", { count: copy.parts });
+      } catch {
+        logEvent("error", "backup.failed");
+      }
+    }
     await workerEvent("worker.scheduled", wakeDueAccounts);
   },
   fetch(request: Request): Response | Promise<Response> {
     return workerEvent("worker.fetch", async () => {
       const pathname = new URL(request.url).pathname;
+      if (env.BACKUPS && (pathname === "/api/backups" || pathname.startsWith("/api/backups/"))) {
+        return withSecurityHeaders(
+          request,
+          await backupRequest(env, request, async () => (await getSession(request.headers, false))?.userId ?? null),
+        );
+      }
+      // Each check reads R2, so reads do not wait. A write that passes makes the copy fail its comparison.
+      if (env.BACKUPS && request.method !== "GET" && (pathname.startsWith("/api/") || pathname === "/mcp"))
+        await waitForCopy(env);
       if (pathname === "/api/setup" && env.OWNER_SETUP) return withSecurityHeaders(request, await ownerSetup(request));
       if (pathname === "/setup" && !env.OWNER_SETUP) return withSecurityHeaders(request, errorDocument(404, request));
       if (env.OWNER_SETUP) {
@@ -65,6 +84,7 @@ export default {
   email(message: ForwardableEmailMessage): Promise<void> {
     return workerEvent("worker.email", async () => {
       if (env.OWNER_SETUP && !(await registered())) return message.setReject("Owner setup required");
+      if (env.BACKUPS) await waitForCopy(env);
       return handleInboundEmail(message);
     });
   },
