@@ -240,6 +240,11 @@ pub async fn bridge_folders_add<R: Runtime>(app: AppHandle<R>, bridge: State<'_,
 }
 
 #[tauri::command]
+pub fn bridge_folders_answer(bridge: State<'_, BridgeState>, desktop_id: String, id: String, allow: bool) -> CmdResult<()> {
+    bridge.0.answer_folder(&desktop_id, &id, allow)
+}
+
+#[tauri::command]
 pub fn bridge_folders_remove(bridge: State<'_, BridgeState>, id: String) -> CmdResult<bool> {
     if id.len() > 64 {
         return Err("invalid id".into());

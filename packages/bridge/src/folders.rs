@@ -46,6 +46,8 @@ pub struct AllowedFolder {
     pub name: String,
     /// Unix milliseconds.
     pub added_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -141,14 +143,23 @@ impl FolderAllowlist {
 
     /// Add a folder picked in the Desktop app. Never call this with a path from the relay.
     pub fn add(&self, picked: &Path) -> Result<AllowedFolder, FolderError> {
+        self.add_checked(picked, None, false)
+    }
+
+    pub(crate) fn add_checked(&self, picked: &Path, identity: Option<&same_file::Handle>, inherited: bool) -> Result<AllowedFolder, FolderError> {
         let canonical = canonicalize(picked)?;
+        if let Some(expected) = identity {
+            if picked != canonical || &same_file::Handle::from_path(&canonical).map_err(|_| FolderError::NotFound)? != expected {
+                return Err(FolderError::NotAllowed);
+            }
+        }
         if !canonical.is_dir() {
             return Err(FolderError::Invalid("not a folder"));
         }
         if canonical.components().all(|c| matches!(c, Component::RootDir | Component::Prefix(_))) {
             return Err(FolderError::Invalid("the whole disk cannot be allowed"));
         }
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| std::fs::canonicalize(h).ok()) {
+        if let Ok(home) = std::fs::canonicalize(super::platform::home_dir()) {
             if canonical == home {
                 return Err(FolderError::Invalid("the whole home folder cannot be allowed"));
             }
@@ -161,7 +172,14 @@ impl FolderAllowlist {
         if folders.len() >= MAX_FOLDERS {
             return Err(FolderError::Invalid("too many folders"));
         }
+        // A child selected without a new local yes cannot outlive the original grant.
+        let parent = if inherited {
+            let root = folders.iter().find(|f| f.parent.is_none() && is_within(&canonical, Path::new(&f.path))
+                && std::fs::canonicalize(&f.path).is_ok_and(|p| p == Path::new(&f.path))).ok_or(FolderError::NotAllowed)?;
+            Some(root.id.clone())
+        } else { None };
         let folder = AllowedFolder {
+            parent,
             id,
             name: canonical.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             path: canonical.to_string_lossy().into_owned(),
@@ -176,7 +194,7 @@ impl FolderAllowlist {
 
     pub fn remove(&self, id: &str) -> Result<bool, FolderError> {
         let mut folders = self.folders.lock().map_err(|_| FolderError::Storage("poisoned".into()))?;
-        let next: Vec<_> = folders.iter().filter(|f| f.id != id).cloned().collect();
+        let next: Vec<_> = folders.iter().filter(|f| f.id != id && f.parent.as_deref() != Some(id)).cloned().collect();
         let removed = next.len() != folders.len();
         if removed {
             self.persist(&next)?;
@@ -201,7 +219,7 @@ impl FolderAllowlist {
         }
         let canonical = canonicalize(Path::new(requested))?;
         let folders = self.list();
-        let inside = folders.iter().any(|f| {
+        let inside = folders.iter().filter(|f| f.parent.is_none()).any(|f| {
             // Re-canonicalise the root: if it was swapped for a symlink, it no longer equals the
             // stored canonical path and must not match.
             match std::fs::canonicalize(&f.path) {

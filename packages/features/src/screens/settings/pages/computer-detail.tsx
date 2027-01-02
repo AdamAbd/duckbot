@@ -512,6 +512,7 @@ function Details({
         />
       ) : desktop && local?.status?.desktopId === desktop.id ? (
         <DesktopFolders
+          desktop={desktop}
           inUse={folderUsers}
           refreshRuns={() => {
             for (const list of lists) void list.refetch();

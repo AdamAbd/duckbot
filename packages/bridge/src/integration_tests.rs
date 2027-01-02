@@ -97,6 +97,23 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     let changed = relay.wait_event(T, |e| e["name"] == "folders.changed").await.unwrap();
     assert_eq!(changed["payload"]["folders"][0]["path"], fx.repo.to_str().unwrap());
 
+    let request = tempfile::tempdir().unwrap();
+    let id = "8a5aeea0-f3a4-40e4-9f02-61604bc7a003";
+    let desktop = hello["desktopId"].as_str().unwrap();
+    let show = json!({"action":"show","desktopId":desktop,"id":id,"path":request.path().canonicalize().unwrap(),
+        "surface":"mobile","createdAt":super::protocol::now_ms()});
+    let commit = json!({"action":"commit","desktopId":desktop,"id":id});
+    assert_eq!(relay.command("folders.request", show, T).await.unwrap()["ok"], true);
+    assert!(bridge.status().folder_request.is_some());
+    assert_eq!(relay.command("folders.request", commit.clone(), T).await.unwrap()["ok"], false);
+    assert_eq!(bridge.status().folders.len(), 1);
+    bridge.answer_folder(desktop, id, true).unwrap();
+    assert!(bridge.answer_folder(desktop, id, true).is_err());
+    assert_eq!(relay.command("folders.request", commit.clone(), T).await.unwrap()["ok"], true);
+    assert_eq!(relay.command("folders.request", commit, T).await.unwrap()["ok"], false);
+    assert_eq!(bridge.status().folders.len(), 2);
+    bridge.folder_removed(&bridge.status().folders[1].id).unwrap();
+
     // --- agents.detect ---
     let r = relay.command("agents.detect", json!({}), T).await.unwrap();
     assert_eq!(r["ok"], true);

@@ -16,6 +16,7 @@ function open(
   multiple = false,
   kind: "mobile" | "web" = "web",
   modern = false,
+  expired = false,
 ) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
@@ -26,6 +27,10 @@ function open(
     platform: "linux",
     protocol: modern ? 2 : 1,
     canRemoveFolder: modern,
+    canRequestFolder: modern,
+    folderRequest: expired
+      ? { id: crypto.randomUUID(), path: "~/Work/site", surface: "web", createdAt: 1, expired: true, failed: false }
+      : undefined,
     foldersUpdatedAt: NOW,
     pairedAt: NOW,
     lastSeenAt: NOW,
@@ -121,6 +126,25 @@ function open(
   );
   return { desktopFolder, href, stopCodingRun, editComputer, computerAction };
 }
+
+it("asks again with the same path after expiry", async () => {
+  const { desktopFolder } = open("&desktop=dsk_1", "offline", false, false, false, "web", true, true);
+  await screen.findByText("No yes in 24 hours");
+  fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+  await waitFor(() =>
+    expect(desktopFolder).toHaveBeenCalledWith("dsk_1", { action: "request", path: "~/Work/site", surface: "web" }),
+  );
+});
+
+it("sends only a request from the phone", async () => {
+  const { desktopFolder } = open("&desktop=dsk_1", "offline", false, false, false, "mobile", true);
+  fireEvent.click(await screen.findByLabelText("Add folder"));
+  fireEvent.change(await screen.findByLabelText("Folder"), { target: { value: "~/Work/site" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+  await waitFor(() =>
+    expect(desktopFolder).toHaveBeenCalledWith("dsk_1", { action: "request", path: "~/Work/site", surface: "mobile" }),
+  );
+});
 
 it.each(["web", "mobile"] as const)("confirms removal of an unused offline folder on %s", async (kind) => {
   const { desktopFolder } = open("&desktop=dsk_1", "offline", false, false, false, kind, true);

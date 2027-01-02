@@ -240,6 +240,7 @@ export interface BridgePairingCode {
 }
 
 export interface BridgeStatus {
+  folderRequest?: import("@duckbot/domain").FolderRequest | null;
   paired: boolean;
   desktopId: string | null;
   deviceName: string;
@@ -294,6 +295,7 @@ export interface DesktopBridge {
   /** Opens the native folder picker. `null` when the User cancels. */
   addFolder(): Promise<BridgeAllowedFolder | null>;
   removeFolder(id: string): Promise<boolean>;
+  answerFolder?(desktopId: string, id: string, allow: boolean): Promise<void>;
   listSessions(): Promise<BridgeSession[]>;
   /** Same as tray "Pause all Runs". */
   stopAll(): Promise<BridgePauseAllResult>;

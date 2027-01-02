@@ -28,6 +28,7 @@ export const COMMANDS = {
   bridgeFoldersList: "bridge_folders_list",
   bridgeFoldersAdd: "bridge_folders_add",
   bridgeFoldersRemove: "bridge_folders_remove",
+  bridgeFoldersAnswer: "bridge_folders_answer",
   bridgeSessionsList: "bridge_sessions_list",
   bridgeSessionsStopAll: "bridge_sessions_stop_all",
 } as const;
