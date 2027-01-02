@@ -117,6 +117,7 @@ struct PairingTask {
 }
 
 pub struct Bridge {
+    pairing_only: bool,
     cfg: BridgeConfig,
     keys: DeviceKeyStore,
     token: TokenFn,
@@ -144,7 +145,16 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
 }
 
 impl Bridge {
-    pub fn new(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+    pub fn new(cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+        Self::build(cfg, keys, token, ui, false)
+    }
+
+    /// No vendor process or folder approval may run under the key owner.
+    pub fn pairing_only(cfg: BridgeConfig, keys: DeviceKeyStore) -> Arc<Self> {
+        Self::build(cfg, keys, Arc::new(|| None), Arc::new(|_| {}), true)
+    }
+
+    fn build(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink, pairing_only: bool) -> Arc<Self> {
         if cfg!(any(target_os = "linux", target_os = "macos")) {
             cfg.data_dir.push(crate::server_scope(&cfg.api_origin));
         }
@@ -160,6 +170,7 @@ impl Bridge {
             .build()
             .expect("http client");
         let bridge = Arc::new(Self {
+            pairing_only,
             cfg,
             keys,
             token,
@@ -302,6 +313,7 @@ impl Bridge {
             return self.set_conn(Connection::Unpaired);
         };
         self.stop_relay();
+        self.set_conn(Connection::Relay(ConnState::Connecting));
         let (out_tx, out_rx) = mpsc::channel(4096);
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
         let (st_tx, mut st_rx) = watch::channel(ConnState::Connecting);
@@ -321,7 +333,10 @@ impl Bridge {
                 tokio::spawn(async move {
                     while st_rx.changed().await.is_ok() {
                         let state = st_rx.borrow().clone();
-                        me.set_conn(Connection::Relay(state));
+                        // Terminal states become visible after cleanup in on_relay_end.
+                        if !state.is_terminal() {
+                            me.set_conn(Connection::Relay(state));
+                        }
                     }
                 })
             };
@@ -581,7 +596,7 @@ impl Bridge {
             }
             value
         }).collect();
-        json!({ "canRequest": true, "canRemove": true, "folders": folders, "updatedAt": updated_at })
+        json!({ "canRequest": !self.pairing_only, "canRemove": !self.pairing_only, "folders": folders, "updatedAt": updated_at })
     }
 
     /// Add a folder picked in the native picker. Never called with a path from the relay.
@@ -629,6 +644,13 @@ impl Bridge {
     }
 
     async fn dispatch(self: Arc<Self>, command: RelayCommand, payload: Value) -> Result<Value, BridgeError> {
+        if self.pairing_only {
+            return match command {
+                RelayCommand::ProjectsList => Ok(self.projects_payload()),
+                RelayCommand::AgentsDetect => Ok(json!({ "agents": [] })),
+                _ => Err(BridgeError::new(ErrorCode::FolderNotAllowed, "No access")),
+            };
+        }
         match command {
             RelayCommand::AgentsUpdate => {
                 #[derive(serde::Deserialize)]

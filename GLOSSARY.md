@@ -226,7 +226,7 @@ The Settings tab and Sidebar **Usage Ring** split into two parts. `Limits` shows
 ## Execution Locations
 
 **Desktop**
-The Duck Bot application on the personal machine of the User (for example, `MacBook Pro`). In M38, a server with the command line Bridge is also a Desktop. After Pairing, the Desktop runs local Coding Agents on command from any Surface.
+A machine that uses the Duck Bot Desktop app or the command line Bridge. A Linux server without a screen is also a Desktop. Pairing gives no folder access.
 *Do not use*: Host, local agent, connector
 
 **Computer**

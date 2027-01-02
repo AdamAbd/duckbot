@@ -96,7 +96,7 @@ it("removes a Desktop waiting for Approval and a cloud Computer with a Run", asy
       );
       await until(
         surface,
-        'document.body.innerText.includes("Pair a Desktop") && !document.querySelector("[role=alertdialog]")',
+        'document.body.innerText.includes("Use command line") && !document.querySelector("[role=alertdialog]")',
         15000,
       );
     };

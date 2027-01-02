@@ -19,9 +19,10 @@ export function PairingCode({
 }: PairingCodeProps) {
   return (
     <View className={cn("w-full flex-col gap-2", className)}>
-      <Label>Pairing code</Label>
+      <Label className="leading-5">Pairing code</Label>
       <InputOTP
-        containerClassName="w-full justify-between gap-1"
+        aria-label="Pairing code"
+        containerClassName="w-full justify-between gap-1 opacity-100"
         maxLength={PAIRING_CODE_LENGTH}
         autoFocus={autoFocus}
         onSubmitEditing={onSubmit}

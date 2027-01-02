@@ -10,7 +10,7 @@ export const RELEASE_PAGES = [
   { id: "03-approval", path: "/chat/research-bot", ready: hasText("Approve") },
   { id: "04-desk", path: "/desk", ready: `!!document.querySelector('button[aria-label="Filter Desk"]')` },
   { id: "05-agenda", path: "/routines", ready: hasText("No routines yet") },
-  { id: "06-computers", path: settings("computers"), ready: hasText("No Desktop yet") },
+  { id: "06-computers", path: settings("computers"), ready: hasText("Use command line") },
   { id: "07-new-group", path: `${chat}?new=group`, ready: hasText("New Group") },
   { id: "08-tasks", path: "/tasks", ready: hasText("No tasks yet") },
   { id: "09-general", path: settings("general"), ready: hasText("Time zone") },

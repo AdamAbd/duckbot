@@ -23,7 +23,7 @@ it("prints the package version", () => {
 });
 
 it("rejects unavailable commands without printing input", () => {
-  for (const name of ["remove", "pair", "unpair", "secret-value"]) {
+  for (const name of ["remove", "folders", "secret-value"]) {
     expect(cli("--help").stdout).not.toContain(name);
     const result = cli(name, "secret-value");
     expect(result.status).toBe(1);
@@ -63,4 +63,14 @@ it("shows deploy in the installer group and hides unexpected arguments", () => {
   expect(result.status).toBe(1);
   expect(result.stdout).toBe("");
   expect(result.stderr).toBe("Usage: duckbot deploy\n");
+});
+
+it("offers Linux Pairing and rejects arguments before starting a privileged process", async () => {
+  expect(cli("--help").stdout).toContain("Bridge commands:\n  pair\n  status\n  unpair");
+  for (const name of ["pair", "status", "unpair"]) {
+    expect(cli(name, "private-code").stderr).toBe("Usage: duckbot " + name + "\n");
+    expect(await run([name], undefined, undefined, "linux-arm64")).toEqual({
+      error: "The Bridge binary is not installed.",
+    });
+  }
 });

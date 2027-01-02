@@ -199,7 +199,12 @@ export function ComputersSettings({
               ))}
             </Box>
           ) : null}
-          <AddDesktop empty={desktops.length === 0} onPair={onPair} />
+          <AddDesktop
+            cliReleased={data.cliReleased === true}
+            empty={desktops.length === 0}
+            onPair={onPair}
+            onOpen={openDetails}
+          />
           {!desktops.length && local && !local.status?.desktopId ? <DesktopFolders /> : null}
         </Box>
       ) : (

@@ -53,6 +53,7 @@ function InputOTP({
         {children}
         <TextInput
           importantForAutofill={AUTOFILL}
+          accessibilityLabel={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined}
           ref={ref}
           value={current}
           editable={!disabled}

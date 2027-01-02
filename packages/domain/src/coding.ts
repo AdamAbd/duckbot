@@ -360,6 +360,7 @@ export const ComputerView = z.object({
 export type ComputerView = z.infer<typeof ComputerView>;
 
 export const ComputersView = z.object({
+  cliReleased: z.boolean().optional(),
   desktops: z.array(DesktopView),
   computer: ComputerView,
   sandboxes: z.array(ComputerView).optional(),

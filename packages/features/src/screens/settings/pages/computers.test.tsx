@@ -195,14 +195,21 @@ it("opens Pairing from Add a desktop and keeps paired computers compact (#370)",
     computer: { id: "cmp_1", name: "Build", color: "cyan" },
     folders: [],
   };
-  const getComputers = async () => ({ desktops: [desktop], computer });
+  const getComputers = async () => ({ desktops: [desktop], computer, cliReleased: true });
   render(
     <Providers client={fakeClient({ getComputers })}>
       <ComputersPage onPair={onPair} onOpen={onOpen} onAddCloud={onAddCloud} />
     </Providers>,
   );
   fireEvent.click(await screen.findByRole("button", { name: /Add a desktop/ }));
-  expect(onPair).toHaveBeenCalledOnce();
+  expect(screen.getByText("For a server with no screen")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Set up" }));
+  expect(screen.getByText("npx duckbot pair")).toBeTruthy();
+  expect(screen.getByText("The code works for 10 minutes.")).toBeTruthy();
+  expect(screen.getByLabelText("Pairing code")).toBeTruthy();
+  expect(onPair).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByLabelText("Pairing code")).toBeNull());
   expect(screen.getByText("Install Duck Bot Desktop or the command line.")).toBeTruthy();
   expect(screen.queryByText("Folder access")).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove Studio" })).toBeNull();
@@ -235,4 +242,35 @@ it("updates each online installation once and skips offline Desktops", async () 
   await waitFor(() => expect(computerAction).toHaveBeenCalledTimes(2));
   for (const id of ["dsk_0", "dsk_1"])
     expect(computerAction).toHaveBeenCalledWith({ action: "update-agent", agent: "codex", revision: 0, id });
+});
+
+it.each([false, undefined])("keeps Desktop Pairing without a published CLI (%s)", async (cliReleased) => {
+  const onPair = vi.fn();
+  const client = fakeClient({ getComputers: async () => ({ ...EMPTY, cliReleased }) });
+  render(
+    <Providers client={client}>
+      <ComputersPage onPair={onPair} onOpen={noop} />
+    </Providers>,
+  );
+  await screen.findByText(/desktop yet|Add a desktop/i);
+  expect(screen.queryByText(/command line/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Pair a Desktop" }));
+  expect(onPair).toHaveBeenCalledOnce();
+  expect(screen.queryByText("npx duckbot pair")).toBeNull();
+});
+
+it("opens ordinary Pairing for a second Desktop before release", async () => {
+  const onPair = vi.fn();
+  const desktops = [
+    { id: "dsk_primary", platform: "linux", name: "Studio", presence: "online", agents: [], folders: [] },
+  ];
+  const client = fakeClient({ getComputers: async () => ({ ...EMPTY, desktops, cliReleased: false }) });
+  render(
+    <Providers client={client}>
+      <ComputersPage onPair={onPair} onOpen={noop} />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Add a desktop/ }));
+  expect(screen.queryByText(/command line|Set up/i)).toBeNull();
+  expect(onPair).toHaveBeenCalledOnce();
 });

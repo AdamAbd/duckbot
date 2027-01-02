@@ -1,7 +1,8 @@
 import { useDesktopPairing, ApiError, queryKeys, useConfirmPairing } from "@duckbot/data";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
-import { ActionDialog, Box, Button, PairingCode, Text } from "@duckbot/ui";
+import { ActionDialog, Box, Button, PairingCode, Text, Icon, copyText, toast } from "@duckbot/ui";
+import { Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog, ErrorState, LoadingRows } from "../settings/parts";
 import { useUnsaved } from "../settings/unsaved";
@@ -29,10 +30,16 @@ function useWait(until: number): number {
   return Math.max(0, until - now);
 }
 
-function pairingError(error: unknown): string {
+function pairingError(error: unknown, server: boolean): string {
   if (error instanceof ApiError) {
-    if (error.code === "invalid_code") return "That code does not match. Check the Desktop app and try again.";
-    if (error.code === "expired_code") return "That code expired. Get a new one in the Desktop app.";
+    if (error.code === "invalid_code")
+      return server
+        ? "That code does not match. Check the server and try again."
+        : "That code does not match. Check the Desktop app and try again.";
+    if (error.code === "expired_code")
+      return server
+        ? "That code expired. Run duckbot pair again."
+        : "That code expired. Get a new one in the Desktop app.";
     return error.message || "Could not pair. Try again.";
   }
   return "Could not pair. Try again.";
@@ -56,7 +63,40 @@ export function PairDesktop({ onDone, onClose }: PairDesktopProps) {
   );
 }
 
-function PairWithCode({ onDone, onClose }: PairDesktopProps) {
+const command = "npx duckbot pair";
+
+function Instructions() {
+  const copy = async () => {
+    if (await copyText(command)) toast.success("Command copied");
+    else toast.error("Could not copy the command.");
+  };
+  return (
+    <>
+      <Box className="flex flex-row items-start gap-3">
+        <Box className="flex size-6 items-center justify-center rounded-full bg-track">
+          <Text className="text-xs font-medium">1</Text>
+        </Box>
+        <Box className="flex min-w-0 flex-1 flex-col gap-2">
+          <Text className="text-sm leading-6">Run this command on that computer.</Text>
+          <Box className="flex h-9 flex-row items-center justify-between rounded-full bg-track pl-3.5 pr-1">
+            <Text className="text-sm">{command}</Text>
+            <Button size="icon-sm" variant="ghost" aria-label="Copy command" onClick={() => void copy()}>
+              <Icon as={Copy} className="size-4" />
+            </Button>
+          </Box>
+        </Box>
+      </Box>
+      <Box className="flex min-h-6 flex-row items-center gap-3">
+        <Box className="flex size-6 items-center justify-center rounded-full bg-track">
+          <Text className="text-xs font-medium">2</Text>
+        </Box>
+        <Text className="text-sm">Type the code that it shows.</Text>
+      </Box>
+    </>
+  );
+}
+
+export function PairWithCode({ onDone, onClose, server = false }: PairDesktopProps & { server?: boolean }) {
   const [code, setCode] = useState("");
   const confirm = useConfirmPairing();
   const pair = useOneClick(confirm);
@@ -65,13 +105,13 @@ function PairWithCode({ onDone, onClose }: PairDesktopProps) {
   const minutes = Math.ceil(wait / 60_000);
   const problem = limited
     ? wait > 0
-      ? `Too many tries. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}, then get a new code in the Desktop app.`
+      ? `Too many tries. Wait ${minutes} ${minutes === 1 ? "minute" : "minutes"}, then get a new code ${server ? "on the server" : "in the Desktop app"}.`
       : null
     : confirm.error
-      ? pairingError(confirm.error)
+      ? pairingError(confirm.error, server)
       : null;
   const valid = isPairingCode(code) && wait === 0;
-  const { question, release } = useUnsaved(code !== "");
+  const { question, release, leave } = useUnsaved(code !== "");
   const submit = () => {
     if (!valid) return;
     pair(normalizePairingCode(code), ({ desktop }) => {
@@ -81,16 +121,20 @@ function PairWithCode({ onDone, onClose }: PairDesktopProps) {
   };
   const fields = (
     <Box className="flex flex-col gap-4">
+      {server ? <Instructions /> : null}
       <PairingCode
         value={code}
-        autoFocus
+        autoFocus={!server}
+        disabled={confirm.isPending}
         invalid={Boolean(problem)}
         error={problem ?? undefined}
         onChange={(value) => setCode(normalizePairingCode(value))}
         onSubmit={submit}
       />
       <Text className="text-sm text-muted-foreground">
-        Your Desktop opens only the folders you allow in the Desktop app.
+        {server
+          ? "The code works for 10 minutes."
+          : "Your Desktop opens only the folders you allow in the Desktop app."}
       </Text>
       {question}
     </Box>
@@ -100,10 +144,14 @@ function PairWithCode({ onDone, onClose }: PairDesktopProps) {
       <ActionDialog
         open
         wide
-        title="Pair a Desktop"
-        description="Enter the 8-character code shown in the Duck Bot Desktop app."
+        title={server ? "Use the command line" : "Pair a Desktop"}
+        description={
+          server
+            ? "For a server or a computer with no screen."
+            : "Enter the 8-character code shown in the Duck Bot Desktop app."
+        }
         onOpenChange={(open) => {
-          if (!open) onClose();
+          if (!open) leave(onClose);
         }}
         primaryAction={{
           label: "Pair",
