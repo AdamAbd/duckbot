@@ -25,7 +25,7 @@ export async function liveCall(
     else b.open(chat + query);
   };
   const dir = process.env["CALL_SHOTS"];
-  const shot = (state: string) => {
+  const shot = (state: string, focus?: string) => {
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
     for (const width of [1440, 390]) {
@@ -34,6 +34,10 @@ export async function liveCall(
         b.colorScheme(theme);
         b.waitFor(`document.documentElement.classList.contains("dark")===${theme === "dark"}`);
         b.js("new Promise(resolve=>setTimeout(()=>resolve(true),320))");
+        if (focus)
+          b.js(
+            `[...document.querySelectorAll("button,span")].find(e=>__visible(e)&&e.textContent.trim()===${JSON.stringify(focus)})?.scrollIntoView({block:"center"})??true`,
+          );
         b.screenshot(`${dir}/${surface}-${width}-${theme}-${state}.png`);
       }
     }
@@ -48,10 +52,7 @@ export async function liveCall(
     ] as const) {
       visit(query);
       b.waitText(wait, 60000);
-      b.js(
-        `[...document.querySelectorAll("button,span")].find(e=>__visible(e)&&e.textContent.trim()===${JSON.stringify(wait)})?.scrollIntoView({block:"center"})??true`,
-      );
-      shot(state);
+      shot(state, wait);
     }
   }
   visit();
