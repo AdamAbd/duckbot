@@ -336,7 +336,6 @@ function RequestActions({ desktop, request }: { desktop: DesktopView; request: R
   const retry = request.expired || request.failed;
   return (
     <>
-      {" "}
       <Box className="flex flex-row gap-1">
         {retry ? (
           <Button

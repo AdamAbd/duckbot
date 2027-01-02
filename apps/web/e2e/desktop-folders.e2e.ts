@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeDaemon } from "@duckbot/harness/testing";
 import { expect, it } from "vite-plus/test";
@@ -39,6 +40,7 @@ it.each(out ? [1440, 390] : [1440])(
       protocol: 2,
       folders: [{ path: "/Users/test/Documents/Reports", name: "Reports" }],
     });
+    const profile = app ? mkdtempSync(join(tmpdir(), "duckbot-folder-")) : undefined;
     let surface: SurfaceDriver | undefined;
     try {
       await studio.signUp();
@@ -52,7 +54,9 @@ it.each(out ? [1440, 390] : [1440])(
       daemon.close();
       await poll(async () => (await api.getComputers()).desktops[0]?.presence === "offline");
       const size = { width, height: width === 390 ? 844 : 900 };
-      surface = app ? await openDesktopWindow(app, servers.webUrl, size) : await openChrome(servers.webUrl, size);
+      surface = app
+        ? await openDesktopWindow(app, servers.webUrl, size, profile)
+        : await openChrome(servers.webUrl, size);
       await surface.signOut();
       await until(surface, '!!document.querySelector("input[type=password]")');
       await surface.type("input[type=email]", SAMPLE.email);
@@ -93,8 +97,28 @@ it.each(out ? [1440, 390] : [1440])(
       await daemon.connect(servers.webUrl);
       await poll(async () => daemon.folders.length === 0);
       expect((await api.getComputers()).desktops[0]?.folders).toEqual([]);
+
+      if (profile) {
+        const folder = join(profile, "Reports");
+        mkdirSync(folder);
+        const local = await surface.js<string>(
+          'window.__TAURI_INTERNALS__.invoke("bridge_pair_start",{method:"auto"}).then(s=>s.desktopId)',
+        );
+        const desktop = async () => (await api.getComputers()).desktops.find((d) => d.id === local);
+        await poll(async () => (await desktop())?.canRequestFolder);
+        await api.desktopFolder(local, { action: "request", path: folder, surface: "web" });
+        await until(surface, 'document.body.innerText.includes("Allow this folder?")', 15000);
+        expect((await desktop())?.folders).toEqual([]);
+        expect(await surface.js<boolean>(`document.body.innerText.includes(${JSON.stringify(folder)})`)).toBe(true);
+        await capture(surface, "allow-" + width);
+        await surface.js(
+          `([...document.querySelectorAll('[role=alertdialog] button')].find(b=>b.innerText.trim()==="Allow").click(),true)`,
+        );
+        await poll(async () => (await desktop())?.folders.some((f) => f.path === folder));
+      }
     } finally {
       await surface?.close();
+      if (profile) rmSync(profile, { recursive: true, force: true });
       daemon.close();
       studio.close();
     }
