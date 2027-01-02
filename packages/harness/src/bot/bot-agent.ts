@@ -194,9 +194,11 @@ import { withFileStates, type ChatFileStates } from "../turn/chat-files";
 import { ECHO_MODEL_ID, echoModel, echoModelEnabled } from "../turn/echo-model";
 import {
   answerSecretRequest,
+  hasPendingSecretRequest,
   notAddedNote,
   secretAnswersNote,
   secretRequestIdOf,
+  type HistoryMessage,
   type SecretAnswer,
 } from "../turn/messages";
 import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
@@ -1336,6 +1338,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             active.threadId,
             input.resume && background ? input.parentRunId : undefined,
             emailContext(surface),
+            active.runId,
           );
     const systemPrompts = [chiefOfStaffSystemPrompt(settings.copy ? "a shared Bot" : this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
@@ -3257,7 +3260,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     threadId: string,
     resumedRunId?: string,
     context: string | null = null,
-  ): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
+    activeRunId?: string,
+  ): Array<HistoryMessage> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })
@@ -3279,8 +3283,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         : [],
     );
     const isOwn = (runId: string | null) => runId !== null && own.has(this.rootRunId(runId));
-    const earlier = context && context !== threadId ? this.history(context) : [];
-    const rows = this.db
+    const earlier = context && context !== threadId ? this.history(context, undefined, null, activeRunId) : [];
+    const rawRows = this.db
       .select({
         id: schema.messages.id,
         role: schema.messages.role,
@@ -3297,16 +3301,60 @@ export class BotAgent extends Agent<HarnessEnv> {
       )
       .orderBy(asc(schema.messages.seq))
       .all()
-      .filter((r) => !context || context === threadId || isOwn(r.runId))
-      .map((r) => {
-        const parts = r.parts as MessagePart[];
-        if (!emailOf(parts) || isOwn(r.runId)) return { role: r.role, parts, reactions: reactions.get(r.id) };
+      .filter((r) => !context || context === threadId || isOwn(r.runId));
+    const omitToolsFor = this.finishedHeartbeatRunIds(threadId, activeRunId);
+    const rows = rawRows.map((r) => {
+      const parts = r.parts as MessagePart[];
+      const omitTools = r.role === "assistant" && r.runId !== null && omitToolsFor.has(r.runId);
+      if (!emailOf(parts) || isOwn(r.runId)) {
         return {
           role: r.role,
-          parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
+          parts,
+          reactions: reactions.get(r.id),
+          ...(omitTools ? { omitTools: true } : {}),
         };
-      });
+      }
+      return {
+        role: r.role,
+        parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
+        ...(omitTools ? { omitTools: true } : {}),
+      };
+    });
     return [...earlier, ...rows];
+  }
+
+  /**
+   * Run IDs of finished Heartbeats in this thread. Their tool calls and results stay out of later Model
+   * requests. An active Heartbeat, or one that waits for an Approval or a Secret, keeps them.
+   * One join finds them, because a query in a Durable Object has at most 100 bindings.
+   */
+  private finishedHeartbeatRunIds(threadId: string, activeRunId?: string): Set<string> {
+    const { messages, turns, runs } = schema;
+    const heartbeats = this.db
+      .select({ runId: messages.runId, parts: messages.parts, status: turns.status })
+      .from(messages)
+      .leftJoin(turns, eq(turns.runId, messages.runId))
+      .leftJoin(runs, eq(runs.id, messages.runId))
+      .where(
+        and(
+          eq(messages.threadId, threadId),
+          eq(messages.role, "assistant"),
+          sql`coalesce(${turns.origin}, ${runs.origin}) = 'heartbeat'`,
+        ),
+      )
+      .all()
+      .map((r) => ({ ...r, runId: r.runId!, root: this.rootRunId(r.runId!) }));
+    if (heartbeats.length === 0) return new Set();
+
+    const keep = new Set(activeRunId ? [this.rootRunId(activeRunId)] : []);
+    for (const { root, status, parts } of heartbeats) {
+      if (keep.has(root)) continue;
+      const run = this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, root)).get()?.status;
+      const open = status === "working" || status === "waiting" || run === "running" || run === "waiting";
+      const ended = [status, run].some((s) => s === "stopped" || s === "failed");
+      if (open || (!ended && hasPendingSecretRequest(parts as MessagePart[]))) keep.add(root);
+    }
+    return new Set(heartbeats.filter((r) => !keep.has(r.root)).map((r) => r.runId));
   }
 
   /** The request that this turn answers. An email Run answers its email, and a chat turn never does. */
