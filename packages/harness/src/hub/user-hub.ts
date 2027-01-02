@@ -6,6 +6,7 @@ import { fakeResend } from "../surfaces/email/fake-resend";
 import { ResendFailure } from "../surfaces/email/resend";
 import { EmailSendError, type OutboundEmail } from "../surfaces/email/sender";
 import { TemporaryRefusal } from "../surfaces/messaging";
+import { backupPage, gateBackup, pause, resume, type Lease } from "../account/backup";
 import { BackgroundRetry } from "../background-retry";
 import type { TriggerRoute } from "../proactivity/engine";
 import { agentStub } from "../rpc";
@@ -5268,8 +5269,22 @@ export class UserHub extends Agent<HarnessEnv> {
     const payload = row.payload as SkillReviewPayload;
     return row.expiresAt > Date.now() && (await this.safeSkillUpload(payload)) ? payload : null;
   }
+  override async alarm() {
+    await super.alarm();
+  }
+
+  async pauseBackup(lease: Lease) {
+    pause(this.ctx.storage, lease, await this.ctx.storage.getAlarm());
+  }
+  async readBackup(id: string, cursor?: string) {
+    return backupPage(this.ctx.storage, id, cursor);
+  }
+  async resumeBackup(id: string) {
+    resume(this.ctx.storage, id);
+  }
 }
 
+gateBackup(UserHub.prototype);
 guardEvents(
   "UserHub",
   UserHub.prototype,

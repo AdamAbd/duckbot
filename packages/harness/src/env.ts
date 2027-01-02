@@ -9,6 +9,8 @@ export interface HarnessEnv {
   KV: KVNamespace;
   /** R2: Skill files, attachments, Activity Log archives. */
   R2: R2Bucket;
+  BACKUPS?: R2Bucket;
+  INSTALLATION_ID?: string;
 
   BotAgent: DurableObjectNamespace;
   UserHub: DurableObjectNamespace;

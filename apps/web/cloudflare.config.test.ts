@@ -106,7 +106,9 @@ it("includes every production binding for an installer server with Web Push and 
   const names = bindings(config, { installationId: "north", resourceIds: {} }, "https://server.example")
     .map(({ name }: { name: string }) => name)
     .sort();
-  expect(names).toEqual([...Object.keys(config.env), "OWNER_SETUP"].sort());
+  expect(config.env).not.toHaveProperty("BACKUPS");
+  expect(config.env).not.toHaveProperty("INSTALLATION_ID");
+  expect(names).toEqual([...Object.keys(config.env), "OWNER_SETUP", "INSTALLATION_ID", "BACKUPS"].sort());
 });
 
 it("offers server Pairing only after release in production", () => {

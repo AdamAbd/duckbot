@@ -139,3 +139,33 @@ it("shows how long to wait after too many tries", async () => {
   click("Sign in");
   expect(await screen.findByText(text)).toBeTruthy();
 });
+
+it("shows only email and code recovery on an owner server", async () => {
+  open(SignInScreen, { getPasswordReset: async () => ({ available: false, owner: true }) });
+  await screen.findByText(/npx duckbot code/);
+  expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
+});
+
+it("keeps the setup code after a refusal and clears the form on success", async () => {
+  const { OwnerSetupScreen } = await import("./owner-setup-screen");
+  let refused = true;
+  const call = vi.fn(async (name: string) => {
+    if (name === "ownerStatus") return { registered: false };
+    if (refused) throw new ApiError(410, "expired_code", "Expired");
+    return { ok: true };
+  });
+  open(OwnerSetupScreen, { call, signInEmail: async () => ({}) });
+  await screen.findByText("Set up your server");
+  fill("code", "old-code");
+  fill("email", "owner@example.com");
+  fill("password", "example-test-password");
+  click("Continue");
+  await screen.findByText(/This code no longer works/);
+  expect(input("code").value).toBe("old-code");
+  refused = false;
+  fill("code", "new-code");
+  click("Continue");
+  await screen.findByText("Your server is ready");
+  expect(input("code")).toBeNull();
+});

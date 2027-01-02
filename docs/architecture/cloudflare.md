@@ -380,3 +380,72 @@ A new account with the same email gets a new ID.
 | Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
 | Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, keep backend logs in Cloudflare, and scrub chat data |
 | Email Service (Sending) | Beta: Free sends to verified addresses only; Paid includes 3,000/month with a new-account daily cap | Treat as outbound risk in Phase 2 and provide BYOK Resend from launch |
+
+## Backups on an own server
+
+The installer creates a private R2 bucket for backups in the Cloudflare account of the owner.
+It records both bucket names and creation times separately.
+The hosted Worker has no backup binding or backup job.
+**If the owner loses the Cloudflare account, the owner also loses the backups.**
+
+The hourly trigger runs at minute 17.
+The Worker uses the time zone of the owner.
+It starts between 02:00 and 05:00 if the local date has no checked backup.
+A skipped hour leaves another chance. A repeated hour does not repeat a successful backup.
+After a failure, the next trigger in that window can try again.
+An update must request a new checked backup before it changes the installation.
+
+Only the signed-in owner can use these routes.
+
+| Request | Result |
+| --- | --- |
+| `POST /api/backups` | Make and check a backup. Send an empty JSON object from the same origin. |
+| `GET /api/backups` | List checked backups, newest first. |
+| `GET /api/backups/:id` | Read the time, release and migration of one checked backup. |
+
+### What the owner can recover
+
+| Store | Data in the backup | Data outside the backup |
+| --- | --- | --- |
+| D1 | User, password hash, Bots, membership, settings, catalog, Email, reports, Approval index, usage and migration records | Sessions, verification codes, Pairing codes, OAuth grants, social sign-in and signing keys |
+| BotAgent | Chat, Memory, Policy, Approvals, Turns, work steps, Routines and Triggers | Live connections |
+| UserHub | Vault ciphertext, wrapped data keys, shared Memory, settings and Desk | Push subscriptions, pending MCP sign-in and temporary data downloads |
+| GroupDO and ChannelDO | Messages, posts, replies, reactions, queues and work | Live connections |
+| DesktopRelay | Devices, folders and Run records | Pairing attempts and sockets |
+| R2 | Attachments, pictures, Skill files, reports and archives | Temporary account downloads and the backup bucket itself |
+| KV | No separate copy | Rebuild hook lookups from UserHub. Refresh vendor rules and caches. Discard tickets and codes. |
+| Vectorize | No separate copy | Rebuild the search index from Memory. |
+
+The Worker has no Queue or Workflow binding.
+Each object copy includes persistent key-value records, Agent jobs and the alarm time.
+A restore must keep outbound work off during the check.
+Keep pending Approval IDs. Reconcile each action with an unknown result. Never send that action again automatically.
+Create a claimed owner record without a setup code.
+Sign in again. Connect phones, notifications and social sign-in again.
+The backup contains neither the Vault master key nor a recovery key.
+Keep the original master key separately. Only that key opens the Vault ciphertext.
+The recovery key procedure belongs to [#535](https://github.com/AdamAbd/duckbot/issues/535).
+
+### Copy and check
+
+The Worker takes a conditional R2 lease for one installation.
+It reads files in ranges of at most 6 MiB and checks their versions again during the pause.
+Each object stores a lease with a deadline. The pause lasts at most 90 seconds.
+New chat messages wait with their Run IDs. The Bot checks each ID before it starts a Turn.
+The Worker reads D1 and object rows in pages. It releases the objects before the final check.
+An expired lease permits work after a crash. A late coordinator cannot publish an expired copy.
+
+Format 1 uses `v1/<installation>/parts/<id>/` and `v1/<installation>/checked/<id>`.
+Numbered parts contain JSON arrays of records or a JSON header, a newline and file bytes.
+The manifest records the installation, release, migration, local date, counts and SHA-256 digest.
+The digest covers each part in order, including its header and bytes.
+The Worker opens the parts again and checks their names, counts and digest.
+Only a checked copy counts towards the last seven. Each copy has its own files.
+Each run removes older copies and the parts that a crash left.
+
+Use Workers Paid for large backups. Each attempt has a 14-minute deadline.
+One run has 10,000 requests to Cloudflare services by default. A server with about 3,000 files reaches this limit.
+A limit error stops the attempt. Check the last successful date after a failure.
+Seven copies of 1 GB use about 7 GB plus headers and records.
+At [R2 Standard rates](https://developers.cloudflare.com/r2/pricing/), 7 GB costs about US$0.105 per month before allowances.
+Requests, compute and temporary copies can add charges.

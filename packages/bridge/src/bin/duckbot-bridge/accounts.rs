@@ -1,4 +1,4 @@
-//! Run before starting threads. Only account creation and the private directory need root.
+//! Run before starting threads. Pin the two service identities before the permanent privilege drop.
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{chown, DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -46,7 +46,15 @@ fn account(name: &str, home: &str, create: bool) -> io::Result<(u32, u32)> {
     Err(io::Error::other("invalid service account"))
 }
 
-pub fn enter(setup: bool) -> io::Result<bool> {
+#[derive(Clone, Copy, PartialEq)]
+pub struct Accounts {
+    pub uid: u32,
+    pub gid: u32,
+    pub run: u32,
+    pub group: u32,
+}
+
+pub fn check(setup: bool) -> io::Result<Option<Accounts>> {
     // SAFETY: this process has no other threads. Never restore root or inherit its groups.
     unsafe {
         libc::umask(0o077);
@@ -80,7 +88,7 @@ pub fn enter(setup: bool) -> io::Result<bool> {
             }
         }
         if !setup {
-            return Ok(false);
+            return Ok(None);
         }
     }
     let (uid, gid) = account(BRIDGE, HOME, create)?;
@@ -107,6 +115,42 @@ pub fn enter(setup: bool) -> io::Result<bool> {
     {
         return Err(io::Error::other("unsafe account"));
     }
+    let groups = fs::read_to_string("/etc/group")?;
+    let users = fs::read_to_string("/etc/passwd")?;
+    for (name, user, group) in [(BRIDGE, uid, gid), (RUN, run, group)] {
+        let id = group.to_string();
+        let user_id = user.to_string();
+        let mut rows = groups.lines().filter(|r| r.split(':').nth(2) == Some(&id));
+        let row = rows.next().unwrap_or_default();
+        if !row.starts_with(&format!("{name}:"))
+            || !row.ends_with(':')
+            || rows.next().is_some()
+            || groups.lines().any(|r| {
+                r.split(':')
+                    .nth(3)
+                    .is_some_and(|v| v.split(',').any(|m| m == name))
+            })
+            || users
+                .lines()
+                .filter(|r| {
+                    r.split(':').nth(2) == Some(user_id.as_str())
+                        || r.split(':').nth(3) == Some(&id)
+                })
+                .count()
+                != 1
+        {
+            return Err(io::Error::other("unsafe group"));
+        }
+    }
+    Ok(Some(Accounts {
+        uid,
+        gid,
+        run,
+        group,
+    }))
+}
+
+pub fn drop_to(uid: u32, gid: u32) -> io::Result<()> {
     unsafe {
         if libc::setgroups(0, std::ptr::null()) != 0
             || libc::setgid(gid) != 0
@@ -115,7 +159,13 @@ pub fn enter(setup: bool) -> io::Result<bool> {
             return Err(io::Error::last_os_error());
         }
     }
-    std::env::set_current_dir(home)?;
+    Ok(())
+}
+
+pub fn enter(ids: Accounts) -> io::Result<()> {
+    let uid = ids.uid;
+    drop_to(ids.uid, ids.gid)?;
+    std::env::set_current_dir(HOME)?;
     for (key, _) in std::env::vars_os() {
         std::env::remove_var(key);
     }
@@ -126,5 +176,5 @@ pub fn enter(setup: bool) -> io::Result<bool> {
         "DBUS_SESSION_BUS_ADDRESS",
         format!("unix:path=/run/user/{uid}/bus"),
     );
-    Ok(true)
+    Ok(())
 }

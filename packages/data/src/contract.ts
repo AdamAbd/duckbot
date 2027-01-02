@@ -482,6 +482,8 @@ const ShareResult = z.discriminatedUnion("action", [
   z.object({ action: z.literal("saved"), link: ShareLink.nullable() }),
 ]);
 
+const BackupSummary = z.object({ id: z.string(), created: z.number(), release: z.string(), migration: z.string() });
+
 export const API = {
   getShare: route({
     method: "GET",
@@ -657,6 +659,27 @@ export const API = {
     body: undefined,
     response: z.instanceof(Blob),
     summary: "As `readAloud`, for a Bot post or reply of a Channel.",
+  }),
+  backups: route({
+    method: "GET",
+    path: "/api/backups",
+    body: undefined,
+    response: z.array(BackupSummary),
+    summary: "List checked backups for the owner.",
+  }),
+  backup: route({
+    method: "GET",
+    path: "/api/backups/:id",
+    body: undefined,
+    response: BackupSummary,
+    summary: "Read the details of a checked backup.",
+  }),
+  startBackup: route({
+    method: "POST",
+    path: "/api/backups",
+    body: z.object({}),
+    response: BackupSummary,
+    summary: "Make and check a backup.",
   }),
   health: route({
     method: "GET",
@@ -1821,11 +1844,30 @@ export const API = {
     response: Ok,
     summary: "Remove a Skill and its files.",
   }),
+  ownerStatus: route({
+    method: "GET",
+    path: "/api/setup",
+    body: undefined,
+    response: z.object({ registered: z.boolean() }),
+    summary: "Check if the server already has an owner.",
+  }),
+  setupOwner: route({
+    method: "POST",
+    path: "/api/setup",
+    body: z.strictObject({
+      code: z.string().trim().min(1).max(128),
+      password: z.string().min(8).max(128),
+      email: z.string().trim().toLowerCase().max(254).pipe(z.email()).optional(),
+      timezone: z.string().max(128).optional(),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Use a terminal code to create the owner or reset the password.",
+  }),
   getPasswordReset: route({
     method: "GET",
     path: "/api/password-reset",
     body: undefined,
-    response: z.object({ available: z.boolean() }),
+    response: z.object({ available: z.boolean(), owner: z.boolean().optional() }),
     summary: "Can this server send a reset link by email? No session.",
   }),
   requestPasswordReset: route({

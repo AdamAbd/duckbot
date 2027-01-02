@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 
 const classes = ["BotAgent", "UserHub", "DesktopRelay", "GroupDO", "ChannelDO"];
-const keys = ["worker", "database", "kv", "bucket", "index", ...classes];
+const keys = ["worker", "database", "kv", "bucket", "backups", "index", ...classes];
 const hex = /^[a-f0-9]{32}$/;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const timestamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/;
@@ -41,14 +41,17 @@ function validate(record, id) {
     requireValid(typeof record.intents === "object" && !Array.isArray(record.intents));
     for (const [key, value] of Object.entries(record.intents))
       requireValid(
-        ["database", "kv", "bucket", "index", "worker"].includes(key) && typeof value === "string" && hex.test(value),
+        ["database", "kv", "bucket", "backups", "index", "worker"].includes(key) &&
+          typeof value === "string" &&
+          hex.test(value),
       );
   }
   for (const step of completedSteps) {
     if (["migrations", "address", "installed"].includes(step)) continue;
     requireValid(keys.includes(step));
     const value = resourceIds[step];
-    const pattern = step === "database" ? uuid : step === "bucket" || step === "index" ? timestamp : hex;
+    const pattern =
+      step === "database" ? uuid : step === "bucket" || step === "backups" || step === "index" ? timestamp : hex;
     requireValid(typeof value === "string" && pattern.test(value));
   }
   requireValid(Object.keys(resourceIds).every((key) => keys.includes(key) && completedSteps.includes(key)));
@@ -176,8 +179,15 @@ function checkAccountId(record, target) {
 // A name alone never proves that the same resource still exists.
 function resourceNames(record, name = record.installationId) {
   const worker = name + "-web";
-  const names = { worker, database: name, kv: worker + "-kv", bucket: worker + "-r2", index: name + "-memory" };
-  for (const key of ["database", "kv", "bucket", "index"]) {
+  const names = {
+    worker,
+    database: name,
+    kv: worker + "-kv",
+    bucket: worker + "-r2",
+    backups: name + "-backups",
+    index: name + "-memory",
+  };
+  for (const key of ["database", "kv", "bucket", "backups", "index"]) {
     if (record?.intents?.[key]) names[key] += "-" + record.intents[key];
   }
   return names;
@@ -190,12 +200,13 @@ function checkResources(record, name, inventory, pending = {}, intentional = fal
     ["database", names.database, "name", "uuid"],
     ["kv", names.kv, "title", "id"],
     ["bucket", names.bucket, "name", "creation_date"],
+    ["backups", names.backups, "name", "creation_date"],
     ["index", names.index, "name", "created_on"],
     ...classes.map((key) => [key, worker, "script", "id"]),
   ];
   for (const [key, expected, field, identity] of targets) {
     const namespace = classes.includes(key);
-    const rows = inventory[namespace ? "namespaces" : key];
+    const rows = inventory[namespace ? "namespaces" : key === "backups" ? "bucket" : key];
     const saved = record?.resourceIds[key];
     const mismatch = "Cannot verify " + expected + (namespace ? " " + key : "") + ". Check the installation record.";
     let found = false;

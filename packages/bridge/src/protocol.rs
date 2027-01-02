@@ -109,7 +109,7 @@ pub mod events {
 }
 
 /// Error codes (§10). Messages are short English text with no Secret, token, outside path or output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     UnknownCommand,
@@ -147,7 +147,7 @@ impl ErrorCode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeError {
     pub code: ErrorCode,
     pub message: String,

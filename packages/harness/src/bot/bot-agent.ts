@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { activeBackup, backupPage, gateBackup, pause, resume, waitForBackup, type Lease } from "../account/backup";
 import { historyPage } from "../surfaces/history";
 import { BackgroundRetry } from "../background-retry";
 import { agentStub } from "../rpc";
@@ -949,6 +950,22 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
+  // A delayed callback can race with a reconnect. The User message ID also protects the Turn.
+  async deliverWaitingChat({ runId, connectionId }: { runId: string; connectionId?: string }) {
+    const key = "duckbot:waiting:" + runId;
+    const frame = this.ctx.storage.kv.get<Extract<Awaited<ReturnType<typeof parseClientFrame>>, { kind: "run" }>>(key);
+    if (!frame || this.deletion || this.accountStopped) return;
+    this.handleUserMessage(
+      connectionId ?? null,
+      frame.threadId || DEFAULT_THREAD_ID,
+      frame.runId,
+      frame.text,
+      frame.quote,
+      frame.action?.action === "project" ? frame.action : undefined,
+    );
+    this.ctx.storage.kv.delete(key);
+  }
+
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
     // 2 = closing: the session ended, and the client did not answer yet.
     if (connection.readyState >= 2) return;
@@ -966,6 +983,33 @@ export class BotAgent extends Agent<HarnessEnv> {
         }),
       );
       return;
+    }
+    const lease = this.env.BACKUPS && activeBackup(this.ctx.storage);
+    if (lease) {
+      if (frame.kind === "run" && !frame.resume && (!frame.action || frame.action.action === "project")) {
+        const key = "duckbot:waiting:" + frame.runId;
+        if (!this.ctx.storage.kv.get(key)) {
+          this.ctx.storage.kv.put(key, frame);
+          await this.schedule(new Date(lease.until + 1000), "deliverWaitingChat", { runId: frame.runId });
+        }
+        const threadId = frame.threadId || DEFAULT_THREAD_ID;
+        const messageId = userMessageId(frame.runId);
+        connection.send(
+          encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: frame.runId, messageId, delivery: "waiting" }),
+        );
+        await this.deliverWaitingChat({ runId: frame.runId, connectionId: connection.id });
+        const message = this.db
+          .select({ delivery: schema.messages.delivery })
+          .from(schema.messages)
+          .where(eq(schema.messages.id, messageId))
+          .get();
+        if (message?.delivery === "sent")
+          this.broadcast(
+            encodeSyncEvent(SYNC_EVENTS.steerRead, { threadId, runId: frame.runId, messageIds: [messageId] }),
+          );
+        return;
+      }
+      await waitForBackup(this.ctx.storage);
     }
     if (frame.kind === "abort") {
       await this.stopRun(frame.runId);
@@ -1434,6 +1478,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             ? [...steer, { id: `note_${active.runId}`, text: secretAnswersNote(answers) }]
             : steer;
         },
+        waitForBackup: this.env.BACKUPS ? () => waitForBackup(this.ctx.storage) : undefined,
         onStep: (step) => this.saveStep(active, step),
         onSecretRequest: (requestId) => {
           active.secretRequests.add(requestId);
@@ -5896,14 +5941,29 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.proactivity().onTimezoneChanged(previous, next);
     await this.updateRing(next);
   }
+  override async alarm() {
+    await super.alarm();
+  }
+
+  async pauseBackup(lease: Lease) {
+    pause(this.ctx.storage, lease, await this.ctx.storage.getAlarm());
+  }
+  async readBackup(id: string, cursor?: string) {
+    return backupPage(this.ctx.storage, id, cursor);
+  }
+  async resumeBackup(id: string) {
+    resume(this.ctx.storage, id);
+  }
 }
 
+gateBackup(BotAgent.prototype);
 guardEvents(
   "BotAgent",
   BotAgent.prototype,
   ["onStart", "getConnectionTags", "onConnect"],
   [
     "onMessage",
+    "deliverWaitingChat",
     "syncApprovalOnDesk",
     "expireStagedCopy",
     "syncConversation",

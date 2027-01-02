@@ -37,11 +37,13 @@ function bindings(config, record, origin) {
     BETTER_AUTH_URL: origin,
     TRUSTED_ORIGINS: origin + ",tauri://localhost,duckbot://",
     OWNER_SETUP: "pending",
+    INSTALLATION_ID: record.installationId,
   });
   return [
     { name: "DB", type: "d1", database_id: record.resourceIds.database },
     { name: "KV", type: "kv_namespace", namespace_id: record.resourceIds.kv },
     { name: "R2", type: "r2_bucket", bucket_name: names.bucket },
+    { name: "BACKUPS", type: "r2_bucket", bucket_name: names.backups },
     { name: "VECTORIZE", type: "vectorize", index_name: names.index },
     ...classes.map((name) => ({ name, type: "durable_object_namespace", class_name: name })),
     ...Object.entries(values).map(([name, text]) => ({ type: "plain_text", name, text })),
@@ -112,7 +114,7 @@ async function upload(api, script, record, release, config, expected, values) {
     main_module: config.manifest.mainModule,
     compatibility_date: config.compatibilityDate,
     compatibility_flags: config.compatibilityFlags,
-    assets: { jwt, config: { run_worker_first: true } },
+    assets: { jwt, config: { run_worker_first: false } },
     tags: ["install-" + record.intents.worker],
     migrations: { new_tag: "v1", new_sqlite_classes: classes },
     bindings: expected.map((binding) =>

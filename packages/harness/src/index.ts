@@ -132,3 +132,5 @@ export {
   type VapidKeys,
 } from "./notifications/web-push";
 export { skillStopReason } from "./skills/stop";
+
+export type { BackupObject, Lease as BackupLease } from "./account/backup";

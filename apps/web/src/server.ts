@@ -1,9 +1,11 @@
+import { backupRequest, nightly, waitForCopy } from "./server/backup/service";
+import { getSession } from "./server/auth";
 import { failEvent, logEvent } from "@duckbot/harness";
 import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
 import { canOpenAdmin } from "./server/admin";
 import { env } from "./server/env";
-import { pendingSetup } from "./server/owner-setup";
-import { servePage } from "./server/status-page";
+import { ownerSetup, pendingSetup, registered } from "./server/owner-setup";
+import { errorDocument, servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
 import { handleRelaySocket, RELAY_SOCKET_PATTERN } from "./server/desktops";
@@ -26,14 +28,38 @@ async function workerEvent<T>(event: string, handle: () => T | Promise<T>): Prom
 }
 
 export default {
-  async scheduled() {
-    if (env.OWNER_SETUP) return;
+  async scheduled(controller?: ScheduledController) {
+    if (env.OWNER_SETUP && !(await registered())) return;
+    if (env.BACKUPS) {
+      try {
+        const copy = await nightly(env, new Date(controller?.scheduledTime ?? Date.now()));
+        if (copy) logEvent("info", "backup.checked", { count: copy.parts });
+      } catch {
+        logEvent("error", "backup.failed");
+      }
+    }
     await workerEvent("worker.scheduled", wakeDueAccounts);
   },
   fetch(request: Request): Response | Promise<Response> {
-    return workerEvent("worker.fetch", () => {
-      if (env.OWNER_SETUP) return pendingSetup(request);
+    return workerEvent("worker.fetch", async () => {
       const pathname = new URL(request.url).pathname;
+      if (env.BACKUPS && (pathname === "/api/backups" || pathname.startsWith("/api/backups/"))) {
+        return withSecurityHeaders(
+          request,
+          await backupRequest(env, request, async () => (await getSession(request.headers, false))?.userId ?? null),
+        );
+      }
+      // Each check reads R2, so reads do not wait. A write that passes makes the copy fail its comparison.
+      if (env.BACKUPS && request.method !== "GET" && (pathname.startsWith("/api/") || pathname === "/mcp"))
+        await waitForCopy(env);
+      if (pathname === "/api/setup" && env.OWNER_SETUP) return withSecurityHeaders(request, await ownerSetup(request));
+      if (pathname === "/setup" && !env.OWNER_SETUP) return withSecurityHeaders(request, errorDocument(404, request));
+      if (env.OWNER_SETUP) {
+        if (pathname === "/api/health") return pendingSetup(request);
+        if (pathname === "/sign-up" || pathname === "/reset-password")
+          return Response.redirect(new URL("/sign-in", request.url), 302);
+        if (pathname !== "/setup" && pathname !== "/api/me" && !(await registered())) return pendingSetup(request);
+      }
       const match = CHAT_SOCKET_PATTERN.exec(pathname);
       if (match?.[1]) return handleChatSocket(request, match[1]);
       // M6 Group and Channel sockets (server-to-client sync events).
@@ -56,7 +82,10 @@ export default {
   },
   // M8 Email Surface: one Email Routing catch-all rule sends every Bot address here.
   email(message: ForwardableEmailMessage): Promise<void> {
-    if (env.OWNER_SETUP) return Promise.resolve(message.setReject("Owner setup required"));
-    return workerEvent("worker.email", () => handleInboundEmail(message));
+    return workerEvent("worker.email", async () => {
+      if (env.OWNER_SETUP && !(await registered())) return message.setReject("Owner setup required");
+      if (env.BACKUPS) await waitForCopy(env);
+      return handleInboundEmail(message);
+    });
   },
 };

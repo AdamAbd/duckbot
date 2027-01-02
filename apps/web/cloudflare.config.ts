@@ -147,6 +147,9 @@ export default defineConfig(({ mode }) => {
         // cf provisions KV per Worker. Keep the original R2 binding on upgrades.
         KV: bindings.kv(),
         R2: legacy ? bindings.r2() : bindings.r2({ name: `${worker}-r2` }),
+        ...(!isProduction && local("OWNER_SETUP") === "pending" && !legacy
+          ? { BACKUPS: bindings.r2({ name: name + "-backups" }), INSTALLATION_ID: bindings.text(name) }
+          : {}),
         BotAgent: bindings.durableObject({ worker, exportName: "BotAgent" }),
         UserHub: bindings.durableObject({ worker, exportName: "UserHub" }),
         DesktopRelay: bindings.durableObject({ worker, exportName: "DesktopRelay" }),
@@ -162,6 +165,7 @@ export default defineConfig(({ mode }) => {
         AI_GATEWAY_URL: e2eVar(process.env.AI_GATEWAY_URL ?? ""),
         // Dev and E2E: empty = only the snapshot, so a test never needs the network.
         MODEL_CATALOG_URL: e2eVar(isProduction ? MODEL_CATALOG_URL.trim() : local("MODEL_CATALOG_URL")),
+        ...(!isProduction && local("OWNER_SETUP") === "pending" ? { OWNER_SETUP: bindings.text("pending") } : {}),
         BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
         TRUSTED_ORIGINS: e2eVar(

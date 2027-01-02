@@ -6,6 +6,7 @@ import { endAgentAccess } from "./agent-access";
 import { auth } from "./auth";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
+import { env } from "./env";
 import { sha256Hex } from "./hash";
 import { apiError, json, parseBody, withGuest } from "./http";
 import { resetLinksId } from "./password";
@@ -35,7 +36,8 @@ function newToken(): string {
     .replace(/=+$/, "");
 }
 
-export const resetAvailable = () => json({ available: accountEmailSender() !== null });
+export const resetAvailable = () =>
+  json(env.OWNER_SETUP ? { available: false, owner: true } : { available: accountEmailSender() !== null });
 
 /**
  * The answer does not depend on the account: the server looks for the account after the answer. `later` is `waitUntil`

@@ -45,16 +45,16 @@ Signing in on Desktop already proves User identity. Steps 2 and 3 can complete a
 3. Enter the HTTPS address of your Duck Bot installation. Type the code in Settings.
 4. Keep the command open. After you stop it, use the same command to connect again.
 
-The launcher runs `/usr/bin/sudo -- <absolute-binary-path> pair`, `status` or `unpair`. Only the Linux binary needs administrator rights.
+The launcher runs `/usr/bin/sudo -- <absolute-binary-path> pair`, `status`, `folders` or `unpair`. Only the Linux binary needs administrator rights.
 Do not run npm with sudo. Do not add a sudo rule for a package in a writable directory.
 An administrator can run the binary directly.
 The binary uses `/usr/sbin/useradd --system --user-group --home-dir /var/lib/duckbot --no-create-home --shell /usr/sbin/nologin duckbot-bridge`.
 It uses the same command with `/nonexistent` and `duckbot-run` for Runs.
 It records both account IDs and group IDs in `/var/lib/duckbot-accounts`. Only root can change this file.
 It creates `/var/lib/duckbot` with mode `0700` and sets its owner to `duckbot-bridge`.
-All three commands check the account IDs, group IDs and directory.
+All commands check the account IDs, group IDs and directory.
 The binary removes supplementary groups and switches to `duckbot-bridge` before network or key access.
-It installs no sudo rule or privileged executable. The Bridge accepts no Run until the separate Run launcher is available.
+It installs no sudo rule or privileged executable. The Bridge uses a separate launcher for each Run.
 The service account uses its system keyring. Without a keyring, it creates the key file with mode `0600`.
 Administrators can read this file. Exclude the directory from backups.
 
@@ -62,9 +62,10 @@ The command shows the Pairing code only on the terminal. Do not record this term
 Use `npx duckbot status` for the connection. Exit codes are 0 for online, 2 for offline and 1 for errors.
 Use `npx duckbot unpair` to remove local keys and folders, even offline. Remove the Desktop in Settings to revoke access.
 For full removal, stop the command and run these commands after Unpair.
+Secure the checkouts before you delete the Run account. Linux can reuse the account number.
 
 If setup stops early, the next command can report an incomplete setup.
-Check the system account records and both paths below before removal.
+Check the system account records and the paths below before removal.
 If setup never created the directory, skip Unpair.
 Remove only the accounts and files that you can identify as part of this installation.
 Skip missing items. If you cannot verify ownership, ask the administrator for help.
@@ -74,7 +75,79 @@ After cleanup, run Pairing again.
 sudo userdel duckbot-run
 sudo userdel duckbot-bridge
 sudo rm -r -- /var/lib/duckbot /var/lib/duckbot-accounts
+sudo rmdir -- /var/lib/duckbot-runs
 ```
+
+### Protected Runs on Linux
+
+The Pairing command starts a small launcher before the Bridge drops root privileges.
+Only the launcher retains root while the command runs.
+It accepts connections only from the original Bridge process on a private Unix socket.
+It checks both accounts and the private directory again before each start.
+It creates private mount and process namespaces and mounts one folder through an open directory descriptor.
+It checks the folder device and inode against the original grant.
+It drops all groups and root privileges before Git or a Coding Agent starts as `duckbot-run`.
+The Run has no access to the host process list, the Bridge socket or the device key.
+When the namespace leader exits, Linux stops all descendants and removes the mounts.
+
+Use Linux 5.9 or later with system programs and libraries under `/usr`.
+Linux must permit private mount, IPC and PID namespaces, bind mounts, procfs and tmpfs.
+The launcher uses `close_range`, `pidfd_open` and a separate session keyring when Linux supports keys.
+The launcher needs permission to drop capabilities and switch accounts.
+The Run uses `no_new_privs`, read-only system programs and a private temporary folder.
+The launcher watches the Bridge process through a PID file descriptor. It exits when the Bridge exits.
+The Run uses a private tmpfs for its root and files that programs write directly to `/tmp`.
+The limit is one sixteenth of server RAM, up to 1 GiB. Each MiB permits 256 inodes.
+The launcher creates a random folder under `/var/lib/duckbot-runs`. Only root can open this parent folder.
+It mounts a private home folder with mode `0700`, `nodev` and `nosuid`. Caches and `TMPDIR` use this disk.
+The launcher removes the folder after the Run. On restart, it removes abandoned folders and skips locked folders.
+The Bridge requires 512 MiB and 1,024 available inodes on this disk when the filesystem reports inode counts.
+It checks space before each Run and every 100 milliseconds. It stops Runs when free space falls below these limits.
+A fast write can fill the disk between checks. Use a separate volume or a quota for a hard limit.
+Linux counts up to 512 tasks for the Run account. This count includes threads from concurrent Runs.
+The launcher sets no separate limit on total process memory or checkout storage.
+Use service resource controls and filesystem quotas if the server needs these limits.
+Reduce parallel work after a process limit error. Check temporary files and the checkout after a storage error.
+The worker switches to the new root with `pivot_root` and detaches the old root.
+The Coding Agent can create a nested user namespace for its native sandbox.
+Install Bubblewrap and socat for Claude Code on Linux. Keep the native sandbox enabled.
+The Run can reach local network services and abstract Unix sockets on the server.
+Require authentication on these services. For example, do not trust every database connection from `localhost`.
+Use a socket in a private directory for administrator services.
+The Bridge refuses Pairing if it cannot prepare the Run environment.
+Use a separate terminal while Pairing stays online.
+Create a new checkout for Runs. Replace `URL` with the repository address.
+Do not put credentials in the address.
+
+```sh
+sudo install -d -o duckbot-run -g duckbot-run -m 0700 /srv/duckbot-project
+sudo -u duckbot-run git clone --no-local URL /srv/duckbot-project
+npx duckbot folders add /srv/duckbot-project
+npx duckbot folders list
+```
+
+Use a new folder for each checkout. Never run the installation command on an existing folder.
+The path must be absolute. The Bridge must have search access to its parent folders.
+The checkout must belong to `duckbot-run`. Keep other files and system services outside the checkout.
+Keep all links to each file inside the checkout.
+The Bridge counts hard links by device and inode before each Run.
+The Run account must own each socket, named pipe and device in the checkout.
+The Bridge reports a relative path for an unsafe entry.
+The check can take up to 60 seconds when you add a folder.
+At Run start, the check has 12 seconds within the 15-second relay limit.
+Do not place a second checkout inside an allowed folder.
+Remove a replaced folder from the list before you allow its replacement.
+Select the folder in Settings → Computers. Ask a Bot to work there.
+Stop all Runs in this folder before you use `npx duckbot folders remove /srv/duckbot-project`.
+
+The Bridge changes no owner or mode of existing files.
+The Run writes its branch and worktree in this checkout as `duckbot-run`.
+Removal stops future access through the launcher and keeps the files.
+Install Git and the official Coding Agent in `/usr/local/bin` or `/usr/bin`.
+Root must own each program, its real file and all parent directories. Only root can write them.
+Use Claude Code or OpenCode 2.7.0 with `ANTHROPIC_API_KEY`. Codex uses `OPENAI_API_KEY`.
+Use a Vault API key. The Bot supplies it in `secretEnv` for one Run.
+The Run has a temporary home folder. The Bridge does not read or copy a local login.
 
 ### Linux release check
 
@@ -132,7 +205,7 @@ Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No 
 | `session.cancel` | Stop an active session immediately (kill switch) |
 | `projects.list` | Return directories in the local User allowlist |
 
-- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist configured by the User **strictly inside the Desktop app**, never from the cloud or web. Each Surface can remove an unused folder, and Bot Panel `Computers` picks only from folders already allowed in Desktop. Each Surface can request a folder. The User must confirm new access on that Desktop.
+- **Desktop-only folder allowlist:** Every paired Desktop starts at `No access`. `projectDir` must exist in the local allowlist that the User sets with the Desktop app or the local server command. Each Surface can remove an unused folder, and Bot Panel `Computers` picks only from folders already allowed in Desktop. Each Surface can request a folder. The User must confirm new access on that Desktop. The Linux server accepts only local additions.
 - **Session events:** The daemon streams `session.event` (text, tool calls, diffs), `session.permission` (Duck Bot Approval), and `session.done` (branch or pull request, summary) to `BotAgent` DO.
 - **Coding Agent Approvals:** `session.permission` follows the Bot Policy ([harness.md](./harness.md#approval)). An Approval is for one call only (never "approve for session"). Its Action Class is `execute`, or `destructive` for a command that deletes data. `Deny` maps to Claude Code `deny` (Claude Code docs) and Codex `decline` (Codex app-server protocol). `Stop` maps to Codex `cancel`.
 - **Usage snapshots:** During a direct chat with the login of the CLI, the daemon sends the limits that Claude Code and Codex report through official interfaces. It sends only percentages, reset times, and the check time. It never sends login tokens ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).

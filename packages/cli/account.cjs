@@ -21,10 +21,6 @@ const authorization = "Authorization expired or invalid. Use a User API token th
 const limit = "Cloudflare request limit reached. Wait before you try again.";
 const unavailable = "Check your connection and Cloudflare account settings.";
 
-function stop(message) {
-  return { error: unchanged + "\n  " + message + "\n  Run npx duckbot deploy again." };
-}
-
 function accountLabel(account, token) {
   if (
     typeof account.id !== "string" ||
@@ -106,18 +102,24 @@ async function checkAccount({
   cancelled = new AbortController().signal,
 }) {
   const store = installations(home);
+  const stop = (message) => ({
+    error: unchanged + "\n  " + message + "\n  Run npx duckbot " + (mode === "code" ? "code" : "deploy") + " again.",
+  });
   let records;
   try {
     records = store.list();
   } catch {
     return stop("Check ~/.duckbot-installations for a pending write. Restore damaged records from backup.");
   }
-  if (mode === "--resume" && !records.length) return stop("Restore the installation record from backup.");
+  if ((mode === "--resume" || mode === "code") && !records.length)
+    return stop("Restore the installation record from backup.");
   write(
     "\n  Create a User API token for the target account. Set expiry within 24 hours.\n" +
       "  https://dash.cloudflare.com/profile/api-tokens\n" +
-      "  Read Account Settings. Grant Edit for Workers Scripts, D1, Workers KV Storage,\n" +
-      "  Workers R2 Storage and Vectorize. Revoke the token on exit.\n",
+      (mode === "code"
+        ? "  Read Account Settings and Workers Scripts. Grant Edit for D1. Revoke the token on exit.\n"
+        : "  Read Account Settings. Grant Edit for Workers Scripts, D1, Workers KV Storage,\n" +
+          "  Workers R2 Storage and Vectorize. Revoke the token on exit.\n"),
   );
   let token = await ask("  Cloudflare User API token (hidden): ", true);
   if (!token) return { output: unchanged };
@@ -126,11 +128,12 @@ async function checkAccount({
   const expired = new Error();
   const limited = new Error();
   let access = cancelled;
-  async function get(path) {
+  async function cloudflare(path, method = "GET", data) {
     access.throwIfAborted();
     const response = await request("https://api.cloudflare.com/client/v4" + path, {
-      method: "GET",
-      headers: { Authorization: "Bearer " + token },
+      method,
+      headers: { Authorization: "Bearer " + token, ...(data ? { "Content-Type": "application/json" } : {}) },
+      ...(data ? { body: JSON.stringify(data) } : {}),
       redirect: "error",
       signal: AbortSignal.any([access, AbortSignal.timeout(15000)]),
     });
@@ -144,6 +147,7 @@ async function checkAccount({
     return body;
   }
 
+  const get = (path) => cloudflare(path);
   try {
     const grant = await get("/user/tokens/verify");
     const remaining = Date.parse(grant?.result?.expires_on) - Date.now();
@@ -179,6 +183,43 @@ async function checkAccount({
     const conflict = checkAccountId(record, target);
     if (conflict) return stop(conflict.replaceAll(token, "[hidden]"));
 
+    const domain = await get(base + "workers/subdomain");
+    const subdomain = domain?.result?.subdomain;
+    if (
+      (domain || mode === "code") &&
+      (typeof subdomain !== "string" ||
+        !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain) ||
+        subdomain.includes(token))
+    )
+      return stop("Check the workers.dev subdomain for this account.");
+
+    if (mode === "code") {
+      if (!record?.completedSteps.includes("installed") || !record.resourceIds.worker || !record.resourceIds.database)
+        return stop("Finish the installation first.");
+      const worker = resourceNames(record).worker;
+      const settings = await get(base + "workers/scripts/" + worker + "/settings");
+      const bindings = settings?.result?.bindings ?? [];
+      if (
+        !bindings.some((b) => b.name === "DB" && b.type === "d1" && b.database_id === record.resourceIds.database) ||
+        !bindings.some((b) => b.name === "OWNER_SETUP" && b.text === "pending")
+      )
+        return stop("Check the server and database in the installation record.");
+      const origin = "https://" + worker + "." + subdomain + ".workers.dev";
+      if (!bindings.some((b) => b.name === "BETTER_AUTH_URL" && b.text === origin))
+        return stop("Check the server address in Cloudflare.");
+      const answer = await ask("Replace the code for " + worker + "? (y/N) ", false, access);
+      if (!/^y$/i.test(answer ?? "")) return { output: unchanged };
+      const locked = store.claim(record);
+      try {
+        const api = async (path, method, data) => (await cloudflare(base + path, method, data))?.result;
+        const code = await require("./database.cjs").database(api, record.resourceIds.database).setupCode(true);
+        return { output: "  Open      " + origin + "/setup\n  Code      " + code + "   (works once, for 15 minutes)" };
+      } catch {
+        return { error: "Could not confirm the new code. Check D1 access and run npx duckbot code again." };
+      } finally {
+        store.release(locked);
+      }
+    }
     if (record && release && record.releaseDigest !== release.digest)
       return stop("Use the original signed release for this installation.");
     if (record && release && record.completedSteps.includes("installed"))
@@ -188,16 +229,8 @@ async function checkAccount({
     const name = record?.installationId ?? "duckbot-" + randomBytes(6).toString("hex");
     const worker = name + "-web";
     write("\n  Account     " + target.label + " (Cloudflare)\n");
-    const domain = await get(base + "workers/subdomain");
-    const subdomain = domain?.result?.subdomain;
     const missing = [];
     if (!domain) missing.push("Workers Scripts Read (workers.dev)");
-    else if (
-      typeof subdomain !== "string" ||
-      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(subdomain) ||
-      subdomain.includes(token)
-    )
-      return stop("Check the workers.dev subdomain for this account.");
 
     const full = [];
     const inventory = {};
@@ -228,7 +261,8 @@ async function checkAccount({
     if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
     const present = { ...record?.resourceIds, ...pending };
     for (const resource of resources) {
-      const needed = resource.key === "namespaces" ? classes : [resource.key];
+      const needed =
+        resource.key === "namespaces" ? classes : resource.key === "bucket" ? ["bucket", "backups"] : [resource.key];
       const additions = needed.filter((key) => !present[key]).length;
       if (inventory[resource.key].length + additions > resource.paid) full.push(resource.permission);
     }
@@ -244,6 +278,7 @@ async function checkAccount({
   Worker ${worker} with one KV namespace (${names.kv})
   D1 database ${names.database}
   R2 file bucket ${names.bucket}
+  R2 backup bucket ${names.backups}
   Vectorize index ${names.index}
   Each new store gets a random suffix for recovery.
   Durable Object classes: ${classes.join(", ")}
