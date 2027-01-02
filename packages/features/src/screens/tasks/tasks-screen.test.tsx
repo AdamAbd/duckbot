@@ -282,6 +282,23 @@ describe("New task", () => {
     await waitFor(() => expect(createTask).toHaveBeenCalledWith({ bot, title: "Write the plan", status: "todo" }));
   });
 
+  it("shows Creating and preserves the title and Bot after a refusal", async () => {
+    const createTask = await create({});
+    let fail!: (error: Error) => void;
+    createTask.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    fireEvent.click(screen.getByRole("combobox", { name: "Bot" }));
+    const option = await screen.findByRole("option", { name: "Code Bot" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    click("Create task");
+    const dialog = within(screen.getByRole("dialog", { name: "New task" }));
+    expect(await dialog.findByRole("button", { name: "Creating…" })).toBeTruthy();
+    await act(async () => fail(new ApiError(400, "bad_request", "Check the title")));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(dialog.getByDisplayValue("Write the plan")).toBeTruthy();
+    expect(dialog.getByRole("combobox", { name: "Bot" }).textContent).toBe("Code Bot");
+  });
+
   it("creates the Task with the selected status", async () => {
     const createTask = await create({});
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
@@ -336,4 +353,35 @@ it("keeps saved Tasks readable through an offline check without a second warning
   } finally {
     act(() => onlineManager.setOnline(true));
   }
+});
+
+it("shows the new Task in the list before the answer and removes it on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const createTask = vi.fn(() => new Promise<never>((_, reject) => (refuse = reject)));
+  show([PLAN], {}, { createTask });
+  const list = page();
+  await list.findByText(PLAN.title);
+  fireEvent.click(topBar().getByRole("button", { name: "New task" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), { target: { value: "Review launch copy" } });
+  click("Create task");
+  await list.findByText("Review launch copy");
+  expect(createTask).toHaveBeenCalledOnce();
+  await act(async () => refuse(new ApiError(409, "conflict", "Choose another title.")));
+  await waitFor(() => expect(list.queryByText("Review launch copy")).toBeNull());
+  expect(await screen.findAllByText("Choose another title.")).toHaveLength(1);
+  expect(list.getByText(PLAN.title)).toBeTruthy();
+});
+
+it("shows a label on the list before the answer and restores the old label on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const updateTask = vi.fn(() => new Promise<never>((_, reject) => (refuse = reject)));
+  show([PLAN], { task: PLAN.id }, { updateTask });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Labels" }), { target: { value: "urgent" } });
+  click("Save");
+  await page().findByText(/urgent/);
+  expect(updateTask).toHaveBeenCalledOnce();
+  await act(async () => refuse(new ApiError(409, "conflict", "Choose another label.")));
+  await waitFor(() => expect(page().queryByText(/urgent/)).toBeNull());
+  expect(await screen.findAllByText("Choose another label.")).toHaveLength(1);
+  expect(page().getByText(/From you.*launch/)).toBeTruthy();
 });

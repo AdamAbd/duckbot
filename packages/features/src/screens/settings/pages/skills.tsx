@@ -6,6 +6,7 @@ import {
   useBots,
   usePlatform,
   useInstallSkill,
+  useSkillReview,
   useRemoveSkill,
   useReviewSkill,
   useRepositorySkills,
@@ -66,7 +67,7 @@ import {
   Text,
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bot as BotIcon,
   BookOpen,
@@ -102,9 +103,6 @@ import { useUnsaved } from "../unsaved";
 import { looksLikeLink, parseSkillLink } from "../skill-link";
 import { Prompts, UsedBy, useBotsAndSettings, useBotsWith, usePromptChat } from "./detail-parts";
 
-/** A review lives in the query cache between `Add a skill` and the review page (1 hour). */
-export const skillReviewKey = (slug: string) => ["skills", "review", slug] as const;
-
 function reviewError(error: unknown) {
   const message = errorMessage(error);
   return /^Something went wrong/i.test(message)
@@ -125,7 +123,7 @@ function useStartReview(onReady: (slug: string) => void) {
   const [from, setFrom] = useState<string | null>(null);
   const update = useReviewSkillUpdate();
   const keep = (r: SkillReview) => {
-    qc.setQueryData(skillReviewKey(r.slug), r);
+    qc.setQueryData(queryKeys.skillReview(r.slug), r);
     onReady(r.slug);
   };
   const pending = repository.isPending || review.isPending || update.isPending;
@@ -472,7 +470,7 @@ export function SkillsPage({
               { source: "catalog", id: entry.id, expectedCommit: entry.commitSha },
               {
                 onSuccess: (review) => {
-                  qc.setQueryData(skillReviewKey(review.slug), review);
+                  qc.setQueryData(queryKeys.skillReview(review.slug), review);
                   onCatalog(review.slug);
                 },
               },
@@ -891,7 +889,7 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
         { source: "upload", ...input },
         {
           onSuccess: (r) => {
-            qc.setQueryData(skillReviewKey(r.slug), r);
+            qc.setQueryData(queryKeys.skillReview(r.slug), r);
             onReview(r.slug);
           },
         },
@@ -943,7 +941,7 @@ export function MakeSkillPage({ onReview }: { onReview: (slug: string) => void }
       { source: "bot", bot: bot.slug, task },
       {
         onSuccess: (draft) => {
-          qc.setQueryData(skillReviewKey(draft.slug), draft);
+          qc.setQueryData(queryKeys.skillReview(draft.slug), draft);
           release();
           onReview(draft.slug);
         },
@@ -1266,12 +1264,7 @@ export function SkillReviewPage({
 }) {
   const qc = useQueryClient();
   const install = useInstallSkill();
-  const { data: review } = useQuery<SkillReview | null>({
-    queryKey: skillReviewKey(slug),
-    queryFn: () => qc.getQueryData<SkillReview>(skillReviewKey(slug)) ?? null,
-    staleTime: Infinity,
-    gcTime: 60 * 60_000,
-  });
+  const { data: review } = useSkillReview(slug);
   const expiresAt = review ? Date.parse(review.expiresAt) : 0;
   const [ended, setEnded] = useState<string>();
   useEffect(() => {
@@ -1302,7 +1295,7 @@ export function SkillReviewPage({
     sending.current = true;
     install.mutate(body, {
       onSuccess: () => {
-        qc.removeQueries({ queryKey: skillReviewKey(slug) });
+        qc.removeQueries({ queryKey: queryKeys.skillReview(slug) });
         onInstalled();
       },
       // The installed version is not the one on the screen before this review.

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  queryKeys,
   ApiClientProvider,
   ApiError,
   PlatformProvider,
@@ -330,7 +331,7 @@ describe("Log out", () => {
     );
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
     expect(signOut).not.toHaveBeenCalled();
-    expect(qc.getQueryData(["bot-draft", BOT.slug])).toMatchObject({ instructions: "Write short answers." });
+    expect(qc.getQueryData(queryKeys.botDraft(BOT.slug))).toMatchObject({ instructions: "Write short answers." });
 
     await press("Log out");
     fireEvent.click(

@@ -1,5 +1,4 @@
-import { useApiClient, useMe } from "@duckbot/data";
-import { useQuery } from "@tanstack/react-query";
+import { useSignInAccounts, useMe } from "@duckbot/data";
 import { useFeaturesConfig } from "../../../app/config";
 
 export type Provider = "google" | "github";
@@ -15,14 +14,9 @@ export const inSentence = (title: string) => (title === "Email and password" ? "
 
 /** The ways to sign in that this server has, and those that the User linked before. */
 export function useSignInMethods() {
-  const api = useApiClient();
   const { socialProviders } = useFeaturesConfig();
   const userId = useMe().data?.user.id;
-  const accounts = useQuery({
-    queryKey: ["sign-in-methods", userId],
-    queryFn: () => api.listAccounts(),
-    enabled: userId !== undefined,
-  });
+  const accounts = useSignInAccounts(userId);
   const methods = METHODS.map((method) => ({
     ...method,
     linked: accounts.data?.find((a) => a.providerId === method.id),

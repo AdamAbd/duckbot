@@ -61,9 +61,12 @@ export function NewTaskDialog({
       }}
     >
       <Field>
-        <FieldLabel htmlFor="task-title">Title</FieldLabel>
+        <FieldLabel className="leading-5" htmlFor="task-title">
+          Title
+        </FieldLabel>
         <Input
           id="task-title"
+          aria-label="Title"
           value={title}
           placeholder="What needs doing?"
           onChange={(e: { target: { value: string } }) => setTitle(e.target.value)}
@@ -72,18 +75,20 @@ export function NewTaskDialog({
           }}
         />
       </Field>
-      <Field orientation="horizontal">
-        <FieldLabel>Bot</FieldLabel>
+      <Field orientation="horizontal" className="-mt-3 -mb-2 gap-3 md:my-0">
+        <FieldLabel className="text-muted-foreground font-normal leading-5">Bot</FieldLabel>
         <FilterSelect
+          plain
           label="Bot"
           options={bots.list.map((b) => ({ value: b.slug, label: b.name, character: characterOf(b) }))}
           value={chosen}
           onValueChange={setBot}
         />
       </Field>
-      <Field orientation="horizontal">
-        <FieldLabel>Status</FieldLabel>
+      <Field orientation="horizontal" className="-mt-2 gap-3 md:mt-0">
+        <FieldLabel className="text-muted-foreground font-normal leading-5">Status</FieldLabel>
         <FilterSelect
+          plain
           label="Status"
           options={STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
           value={status}

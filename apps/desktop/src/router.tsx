@@ -1,6 +1,6 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isTauri } from "./platform/tauri";
-import { shouldRetryQuery, useApiClient, usePlatform } from "@duckbot/data";
+import { shouldRetryQuery, authProvidersOptions, useApiClient, usePlatform } from "@duckbot/data";
 import { useQuery } from "@tanstack/react-query";
 import * as features from "@duckbot/features";
 import { DesktopAlerts, FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
@@ -48,8 +48,7 @@ function DesktopRoot() {
   const api = useApiClient();
   const platform = usePlatform();
   const discovery = useQuery({
-    queryKey: ["desktop-auth-providers", apiBaseUrl],
-    queryFn: () => api.desktopAuthProviders(),
+    ...authProvidersOptions(api, apiBaseUrl),
     enabled: configured.length === 0,
     retry: shouldRetryQuery,
     staleTime: 60_000,

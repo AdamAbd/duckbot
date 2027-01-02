@@ -100,6 +100,7 @@ function GroupPage({ id }: { id: string }) {
           <SurfaceComposer
             place={placeOf(id)}
             draftKey={draftKeyOf(id)}
+            confirmed={state.data?.messages.map((m) => m.idempotencyKey)}
             placeholder={`Message ${group.name}`}
             voiceBots={leadFirst(group)}
             deliver={deliver}

@@ -167,13 +167,34 @@ export function ChoiceSection({
   );
 }
 
-export function FilterSelect({ compactMenu, options, value, onValueChange, label, className }: FilterSelectProps) {
+export function FilterSelect({
+  plain,
+  compactMenu,
+  options,
+  value,
+  onValueChange,
+  label,
+  className,
+}: FilterSelectProps) {
   return (
     <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="sm" aria-label={label} className={cn(compactMenu ? "h-8" : "h-9 px-3", className)}>
+      <SelectTrigger
+        size="sm"
+        plain={plain}
+        aria-label={
+          plain ? [label, options.find((option) => option.value === value)?.label].filter(Boolean).join(", ") : label
+        }
+        className={cn(
+          plain ? "min-h-12 justify-end border-0 bg-transparent px-0 shadow-none" : compactMenu ? "h-8" : "h-9 px-3",
+          className,
+        )}
+      >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align={compactMenu ? "end" : "start"} className={compactMenu ? "w-40" : "w-[200px] min-w-[200px]"}>
+      <SelectContent
+        align={compactMenu || plain ? "end" : "start"}
+        className={compactMenu ? "w-40" : "w-[200px] min-w-[200px]"}
+      >
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value} label={o.label}>
             {o.character ? <DuckAvatar character={o.character} size={16} /> : null}

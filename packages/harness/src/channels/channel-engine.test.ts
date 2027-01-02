@@ -196,6 +196,7 @@ describe("ChannelEngine", () => {
     const created: string[] = [];
     expect(await engine.postThread({ ...input, onCreated: (id) => created.push(id) })).toBe(threadId);
     expect(created).toEqual([threadId]);
+    expect(engine.thread(threadId).thread.opening.idempotencyKey).toBe(input.idempotencyKey);
     expect(engine.state().threads).toHaveLength(threads);
     expect(bots.started).toHaveLength(started);
   });
@@ -210,7 +211,9 @@ describe("ChannelEngine", () => {
     const started = bots.started.length;
     expect(await engine.postReply(threadId, input)).toBe(postId);
     await bots.drain();
-    expect(engine.thread(threadId).replies.filter((r) => r.markdown === "Check again")).toHaveLength(1);
+    expect(engine.thread(threadId).replies.filter((r) => r.markdown === "Check again")).toMatchObject([
+      { idempotencyKey: input.idempotencyKey },
+    ]);
     expect(bots.started).toHaveLength(started);
   });
 

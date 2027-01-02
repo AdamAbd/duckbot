@@ -74,3 +74,33 @@ describe("dependency direction", () => {
     });
   }
 });
+
+/** Keep the query keys of every Surface in the data package. Include tests and new source files. */
+const inlineQueryKey =
+  /\bqueryKey["']?\s*[:=]\s*\[|\bqueryKey\s*\[\s*0\s*\]|\b(?:getQueryData|setQueryData|getQueryState|setQueryDefaults|getQueryDefaults)\s*(?:<[^;()]*>)?\s*\(\s*\[/;
+
+describe("shared query keys", () => {
+  it.each([
+    'useQuery({ queryKey: ["apps"] })',
+    'qc.invalidateQueries({\n queryKey: ["apps"] })',
+    'qc.setQueryData<Item[]>(["apps"], data)',
+    'qc.getQueryData(["apps"])',
+    "const queryKey = [...base, id]",
+    'predicate: q => q.queryKey[0] === "apps"',
+  ])("rejects %s", (source) => {
+    expect(inlineQueryKey.test(source)).toBe(true);
+  });
+
+  it("uses shared keys in packages and apps", () => {
+    const violations: string[] = [];
+    for (const dir of ["packages", "apps/web", "apps/mobile", "apps/desktop"]) {
+      for (const file of sourceFiles(join(root, dir))) {
+        if (file === join(root, "packages/data/src/query-keys.ts")) continue;
+        const source = readFileSync(file, "utf8");
+        const match = inlineQueryKey.exec(source);
+        if (match) violations.push(relative(root, file) + ":" + source.slice(0, match.index).split("\n").length);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+});

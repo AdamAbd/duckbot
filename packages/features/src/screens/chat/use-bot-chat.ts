@@ -79,8 +79,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
             void qc.invalidateQueries({ queryKey });
           void qc.invalidateQueries({
             queryKey: queryKeys.bot(bot),
-            predicate: ({ queryKey: [, , kind] }) =>
-              kind !== "history" && kind !== "messages" && kind !== "turns" && kind !== "suggestions",
+            predicate: ({ queryKey }) => queryKeys.refreshOnBotReconnect(queryKey),
           });
           void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
         }

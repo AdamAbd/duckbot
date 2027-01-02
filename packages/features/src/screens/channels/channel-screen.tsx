@@ -146,6 +146,7 @@ function ChannelPage({ slug }: { slug: string }) {
           <SurfaceComposer
             place={placeOf(slug)}
             draftKey={`channel.${slug}`}
+            confirmed={state.data?.threads.map((t) => t.opening.idempotencyKey)}
             placeholder={`Message #${channel.name}`}
             voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}
@@ -439,6 +440,7 @@ function ThreadPanelHost({
           <SurfaceComposer
             place={placeOf(slug)}
             draftKey={draftKey}
+            confirmed={d.replies.map((r) => r.idempotencyKey)}
             placeholder="Reply"
             voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}

@@ -3,6 +3,9 @@ import { splitChatFiles, type SurfaceQuote } from "@duckbot/domain";
 import {
   Box,
   Composer,
+  ChatMessage,
+  ChatMessageFooter,
+  ChatTurn,
   ErrorCard,
   FileDropOverlay,
   splitFileNames,
@@ -136,7 +139,9 @@ export function SurfaceComposer({
   deliver,
   authorOf,
   handleRef,
+  confirmed,
 }: {
+  confirmed?: readonly (string | undefined)[] | undefined;
   /** The Group or the Channel that gets the files. */
   place: ChatFilePlace;
   draftKey: string;
@@ -160,6 +165,9 @@ export function SurfaceComposer({
   const sendWith = useSendWith();
   const { outbox, items } = useOutbox(draftKey);
   const failed = items.filter((i) => i.status === "failed");
+  const outgoing = items.filter((i) => i.status !== "failed" && !confirmed?.includes(i.key));
+  const track = confirmed !== undefined;
+  useEffect(() => (track ? outbox.showUntilConfirmed() : undefined), [outbox, track]);
   // The failed message whose text is in the Composer now. A new `mount` puts another text there.
   const [slot, setSlot] = useState<Slot>(() => ({
     mount: 0,
@@ -253,6 +261,14 @@ export function SurfaceComposer({
     [outbox, getCurrent, show],
   );
 
+  useEffect(() => {
+    for (const item of items) {
+      if (!confirmed?.includes(item.key)) continue;
+      if (item.key === slotRef.current.returned?.key) show(null, true);
+      outbox.remove(item.key);
+    }
+  }, [confirmed, items, outbox, show]);
+
   const onChange = (markdown: string) => {
     uploads.touch();
     const { mount, returned } = slotRef.current;
@@ -329,8 +345,16 @@ export function SurfaceComposer({
           )
         }
         docked={
-          failed.length > 0 || player ? (
+          outgoing.length > 0 || failed.length > 0 || player ? (
             <Box className="flex w-full flex-col gap-2">
+              {outgoing.map((item) => (
+                <Box key={item.key} role="status">
+                  <ChatTurn>
+                    <ChatMessage sender="user" text={short(messageLine(item))} />
+                    {item.status === "sending" ? <ChatMessageFooter type="waiting" status="Sending…" /> : null}
+                  </ChatTurn>
+                </Box>
+              ))}
               {failed.length > 0 ? (
                 <Box role="alert" className="flex w-full flex-col gap-2">
                   {failed.map((item) =>

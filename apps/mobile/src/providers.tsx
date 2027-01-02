@@ -5,6 +5,7 @@ import {
   createBearerAuth,
   createQueryClient,
   shouldRetryQuery,
+  authProvidersOptions,
   useApiClient,
 } from "@duckbot/data";
 import { MobileServer, FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
@@ -64,10 +65,8 @@ function MobileFeaturesRoot({
   const fake = FAKE_OAUTH && origin === API_URL;
   const client = useApiClient();
   const discovery = useQuery({
-    queryKey: ["auth-providers", origin],
-    queryFn: () => client.desktopAuthProviders(),
+    ...authProvidersOptions(client, origin),
     retry: shouldRetryQuery,
-    staleTime: 5 * 60_000,
   });
   const socialProviders = useMemo(
     () => resolveSocialProviders(Platform.OS === "android" ? [] : SOCIAL_PROVIDERS, discovery.data, fake),

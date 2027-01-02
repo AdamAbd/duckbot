@@ -23,7 +23,7 @@ export interface OutboxItem {
   /** Direct chat: the Project for a Coding Agent. */
   project?: OutgoingMessage["project"];
   createdAt: number;
-  status: "sending" | "failed";
+  status: "sending" | "sent" | "failed";
   error?: unknown;
 }
 
@@ -62,6 +62,16 @@ export class Outbox {
     return () => void this.listeners.delete(listener);
   };
 
+  // A mounted Group or Channel keeps the bubble until its saved row arrives.
+  private showingMessages = false;
+  readonly showUntilConfirmed = () => {
+    this.showingMessages = true;
+    return () => {
+      this.showingMessages = false;
+      this.update(this.items.filter((i) => i.status !== "sent"));
+    };
+  };
+
   readonly onFailed = (listener: (item: OutboxItem) => void) => {
     this.failedListeners.add(listener);
     return () => void this.failedListeners.delete(listener);
@@ -96,10 +106,12 @@ export class Outbox {
   private async run(item: OutboxItem, deliver: Deliver): Promise<void> {
     try {
       await deliver(item.text, item.key, ...args(item));
-      this.remove(item.key);
+      if (!this.showingMessages) return this.remove(item.key);
+      this.save((list) => list.filter((i) => i.key !== item.key));
+      this.update(this.items.map((i) => (i === item ? { ...item, status: "sent" } : i)));
     } catch (error) {
       // Sign-out deleted this message while it was on its way.
-      if (!this.userText.isOpen) return;
+      if (!this.userText.isOpen || !this.items.includes(item)) return;
       const failed: OutboxItem = { ...item, status: "failed", error };
       this.update(this.items.map((i) => (i.key === item.key ? failed : i)));
       for (const listener of this.failedListeners) listener(failed);

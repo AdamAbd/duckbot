@@ -1,5 +1,5 @@
-import { ApiError, queryKeys, useApiClient, useConfirmPairing } from "@duckbot/data";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDesktopPairing, ApiError, queryKeys, useConfirmPairing } from "@duckbot/data";
+import { useQueryClient } from "@tanstack/react-query";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
 import { ActionDialog, Box, Button, PairingCode, Text } from "@duckbot/ui";
 import { useEffect, useState } from "react";
@@ -145,16 +145,9 @@ function PairThisDesktop({
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const api = useApiClient();
   const qc = useQueryClient();
   const id = status?.desktopId;
-  const devices = useQuery({
-    queryKey: ["desktop-pairing", id],
-    queryFn: () => api.listDesktops(),
-    enabled: Boolean(id),
-    retry: false,
-    staleTime: 0,
-  });
+  const devices = useDesktopPairing(id);
   const registered = devices.data?.desktops.some((device) => device.id === id);
   const online = status?.paired && status.connection.state === "online";
   useEffect(() => {
