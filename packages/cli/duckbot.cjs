@@ -25,10 +25,7 @@ function run(argv, installer = new Map(), bridge = new Set(), system = `${proces
   const [command, ...args] = argv;
   if (command === undefined || command === "--help" || command === "-h") {
     const lines = ["Usage: duckbot [command]", "  --help     Show help", "  --version  Show the version"];
-    for (const [title, commands] of [
-      ["Installer", installer],
-      ["Bridge", bridge],
-    ]) {
+    for (const [title, commands] of Object.entries({ Installer: installer, Bridge: bridge })) {
       if (commands.size) lines.push("", title + " commands:", ...Array.from(commands.keys(), (name) => "  " + name));
     }
     return { output: lines.join("\n") };
