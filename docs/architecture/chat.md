@@ -101,11 +101,22 @@ The Surface uses the token for WebRTC. Duck Bot does not store the sound.
 
 The call replaces the Composer. The User can mute the microphone, show captions, or end the call.
 A recoverable OpenAI error leaves the call open. WebRTC has ten seconds to recover from a temporary disconnection.
-If the connection fails or OpenAI closes the channel, Duck Bot stops the microphone and shows `The call ended.`
+A failed peer or closed channel stops the microphone. The call shows `Connecting again…` for up to one minute.
+Each attempt gets a fresh token. The first attempt starts after one second. Later attempts wait five seconds.
+The server allows 16 token requests per User per minute. A reconnect keeps the original clock and mute setting.
+OpenAI gets up to 8,000 characters of recent redacted words and up to four short tool results from this call.
+The Surface requests Stop for an interrupted action. It never submits that action again.
+After one minute, the call ends.
 Duck Bot saves the final words with speaker names when the User ends the call or the connection ends.
 The server accepts up to 1,000,000 characters per call. It removes Secrets before it splits the text.
 It starts another User message if the next speaker line takes the message above 32,000 characters.
 It also splits a single long line if necessary. A Toast reports a save failure.
+If the server stays offline, the Surface cannot save the words or show the saved card.
+Each call has one ID. Another save with that ID cannot replace the words or increase Usage.
+Usage counts one saved call for this Bot. Each tool Run still counts as a Run.
+The card shows the duration and the last Bot reply, a save status or a lost connection.
+Select `Read the words` to open the full text. Older apps show the speaker lines.
+Calls from earlier versions stay readable as chat text.
 
 The OpenAI adapter in TanStack AI 1.5.0 hides remote channel closure and treats server and transport errors alike.
 The Bun patch for this version reports channel closure and WebRTC failure. It identifies OpenAI error events separately.

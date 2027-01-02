@@ -91,7 +91,7 @@ export async function liveCall(
           window.liveFields=Object.keys(await response.clone().json()).sort();
           return response;
         }
-        return Response.json({model:"gpt-realtime-2.1",token:"ek_fake",expiresAt:Date.now()+300000});
+        return Response.json({model:"gpt-realtime-2.1",token:"ek_fake",expiresAt:Date.now()+300000,context:init.body?JSON.parse(init.body).words:undefined});
       }
       if(url.startsWith("https://api.openai.com/")){
         if(new Headers(init.headers).get("authorization")!=="Bearer ek_fake") throw Error("Unexpected credential");
@@ -157,7 +157,11 @@ export async function liveCall(
   shot("B61");
   b.clickButton("End call");
   b.waitFor("window.closedPeer && window.track.stopped");
+  b.waitText("Read the words");
+  shot("B64");
+  b.clickButton("Read the words");
   b.waitText("A daffodil.");
+  b.clickButton("Hide the words");
   b.js("Object.assign(window,{join:null,closedPeer:false})===window");
   b.clickButton("Start a Live Call");
   await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
@@ -165,12 +169,25 @@ export async function liveCall(
   b.waitText("Listening");
   emit("error", { error: { type: "invalid_request_error", message: "Invalid event" } });
   emit("conversation.item.input_audio_transcription.completed", { transcript: "The last words." });
-  b.js("window.channel.onclose()??true");
+  b.js("window.join=null;window.channel.onclose()??true");
+  b.waitText("Connecting again…");
   b.waitFor("window.closedPeer && window.track.stopped");
-  b.waitText("The call ended.");
-  b.waitText("The last words.");
+  shot("B63");
+  await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
+  b.js("window.join()??true");
+  b.waitText("Listening");
+  expect(b.js("JSON.stringify(window.sent)")).toContain("The last words.");
+  emit("conversation.item.input_audio_transcription.completed", { transcript: "Back on the call." });
+  b.clickButton("End call");
+  const twoCards =
+    '[...document.querySelectorAll("button")].filter(e=>__visible(e)&&e.textContent.trim()==="Read the words").length===2';
+  b.waitFor(twoCards, 30000);
   visit();
-  b.waitText("Name a flower.", 60000);
-  b.waitText("A daffodil.");
+  b.waitFor(twoCards, 60000);
+  b.clickButton("Read the words", { last: true });
   b.waitText("The last words.");
+  b.waitText("Back on the call.");
+  b.clickButton("Read the words");
+  b.waitText("Name a flower.");
+  b.waitText("A daffodil.");
 }

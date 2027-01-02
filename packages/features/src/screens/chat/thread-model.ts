@@ -19,6 +19,7 @@ import {
   looksLikeEmoji,
   userMessageId,
   type Approval,
+  type SavedCall,
   type BotCharacter,
   type PublishedReport,
   type ChatFileState,
@@ -110,6 +111,7 @@ export interface ThreadInput {
 }
 
 export interface UserItem {
+  call?: SavedCall;
   kind: "user";
   id: string;
   text: string;
@@ -366,6 +368,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     return bubble;
   };
 
+  const calls = new Map<string, UserItem>();
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
@@ -376,6 +379,26 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       continue;
     }
     if (m.role === "user") {
+      const part = m.parts[0];
+      if (part?.type === "text" && part.call) {
+        const { call, content } = part;
+        const first = calls.get(call.id);
+        if (first) first.text += "\n\n" + content.replace(/^Live Call\n\n/, "");
+        else {
+          const item: UserItem = {
+            kind: "user",
+            id: m.id,
+            text: content,
+            createdAt: created,
+            pending: false,
+            waiting: false,
+            call,
+          };
+          calls.set(call.id, item);
+          items.push(item);
+        }
+        continue;
+      }
       items.push({
         kind: "user",
         id: m.id,
@@ -725,7 +748,7 @@ export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     if (item.kind === "email") return null;
-    if (item.kind === "user") return item.pending ? null : item;
+    if (item.kind === "user") return item.pending || item.call ? null : item;
   }
   return null;
 }

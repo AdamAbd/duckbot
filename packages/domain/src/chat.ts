@@ -48,7 +48,18 @@ export const CHAT_PING_MS = 30_000;
  * It is not the Glossary **Thread** (one discussion inside a Channel); see `ChannelThread`.
  */
 
+export const CallEnd = z.strictObject({
+  id: z.uuid(),
+  seconds: z.number().int().min(0).max(31_536_000),
+  lost: z.boolean(),
+});
+export type CallEnd = z.infer<typeof CallEnd>;
+export const SavedCall = CallEnd.extend({ count: z.number().int().positive() });
+export type SavedCall = z.infer<typeof SavedCall>;
+
 export const TextPart = z.object({
+  /** The words stay in content for earlier clients. */
+  call: SavedCall.optional().catch(undefined),
   type: z.literal("text"),
   content: z.string(),
   /** File id → what the Bot could not read. Only the server sets it, when it reads the files. */

@@ -416,8 +416,10 @@ export function createApiClient(options: ApiClientOptions) {
 
     liveTools: (bot: string) => call("liveTools", { params: { bot } }),
     liveAction: (bot: string, body: RouteBody<"liveAction">) => call("liveAction", { params: { bot }, body }),
-    liveToken: (bot: string) => call("liveToken", { params: { bot } }),
-    saveCall: (bot: string, words: string) => call("saveCall", { params: { bot }, body: { words } }),
+    liveToken: (bot: string, words?: string) =>
+      call("liveToken", { params: { bot }, body: words ? { words } : undefined }),
+    saveCall: (bot: string, words: string, details?: RouteBody<"saveCall">["call"]) =>
+      call("saveCall", { params: { bot }, body: { words, call: details } }),
     /** The words of a recording. The Transcription Model of this Bot writes them, and no server stores the audio. */
     async transcribe(bot: string, audio: Blob, signal?: AbortSignal): Promise<Transcription> {
       const res = await raw(buildPath(API.transcribe.path, { bot }), {

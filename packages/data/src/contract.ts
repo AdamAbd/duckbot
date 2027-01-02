@@ -6,6 +6,7 @@ import {
   PictureView,
   SpeechVoice,
   MAX_CALL_CHARS,
+  CallEnd,
   Transcription,
   UploadChatFile,
   AutoPairResponse,
@@ -229,7 +230,10 @@ const chatPage = z
   .string()
   .regex(/^(latest|(?:before|after):[0-9]{1,15}|around:[^\s]{1,128})$/)
   .optional();
-export const MessagesQuery = z.object({ page: chatPage, thread: z.string().min(1).max(128).optional() });
+export const MessagesQuery = z.object({
+  page: z.union([chatPage, z.string().regex(/^call:[0-9a-f-]{36}$/i)]),
+  thread: z.string().min(1).max(128).optional(),
+});
 
 export const WsTicketResponse = z.object({
   /** Single-use ticket, valid for 60 seconds. Append as `?ticket=` to the WebSocket URL. */
@@ -602,14 +606,21 @@ export const API = {
   liveToken: route({
     method: "POST",
     path: "/api/bots/:bot/live",
-    body: undefined,
-    response: z.object({ token: z.string().min(1), expiresAt: z.number(), model: z.string() }),
+    body: z.strictObject({ words: z.string().max(MAX_CALL_CHARS) }).optional(),
+    response: z.object({
+      token: z.string().min(1),
+      expiresAt: z.number(),
+      model: z.string(),
+      context: z.string().optional(),
+    }),
     summary: "A short-lived credential for one Live Call.",
   }),
   saveCall: route({
     method: "PUT",
     path: "/api/bots/:bot/live",
-    body: z.object({ words: z.string().trim().min(1).max(MAX_CALL_CHARS) }),
+    body: z
+      .strictObject({ words: z.string().trim().max(MAX_CALL_CHARS), call: CallEnd.optional() })
+      .refine((input) => input.call || input.words.length > 0),
     response: z.object({ id: z.string() }),
     summary: "Save the words of a completed Live Call in chat.",
   }),
