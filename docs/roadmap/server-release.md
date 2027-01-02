@@ -13,9 +13,9 @@ The terminal controls the colors and font. Account checks and installation come 
 
 ## Owner steps
 
-1. Protect `main`. Require review for changes to the workflow and the release code.
+1. Read each change to the workflow and the release code before you merge it.
 2. Create the GitHub environment `server-release` in `AdamAbd/duckbot`.
-3. Permit only the `main` branch. Require a reviewer and prevent self-review.
+3. Permit only the `main` branch. Add yourself as the required reviewer. Leave `Prevent self-review` off while the repository has one owner. Otherwise nobody can approve the job.
 4. Open a private directory outside the repository on a trusted computer.
 5. Run these commands once with OpenSSL 3 and the GitHub CLI.
 
