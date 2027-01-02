@@ -1,8 +1,7 @@
 //! Desktop-only folder allowlist.
 //!
 //! - Default: `No access` (empty list). Stored locally (JSON in the app data folder) and
-//!   edited only from the Desktop app UI through the native folder picker. The relay can only
-//!   read the list (`projects.list`).
+//!   extended only through the Desktop app. The relay can remove an entry.
 //! - Every path from the relay is canonicalised (symlinks resolved, `..` removed) and must lie
 //!   inside an allowed root. A root is re-canonicalised on every check, so a root that was
 //!   replaced by a symlink to somewhere else stops matching.
@@ -128,6 +127,12 @@ impl FolderAllowlist {
         let tmp = file.with_extension("json.tmp");
         std::fs::write(&tmp, body).map_err(|e| FolderError::Storage(e.kind().to_string()))?;
         std::fs::rename(&tmp, file).map_err(|e| FolderError::Storage(e.kind().to_string()))
+    }
+
+    /// A delayed list must never carry the revision of a later removal.
+    pub fn snapshot(&self) -> (Vec<AllowedFolder>, u64) {
+        let folders = self.folders.lock().unwrap();
+        (folders.clone(), self.updated_at())
     }
 
     pub fn list(&self) -> Vec<AllowedFolder> {

@@ -36,6 +36,7 @@ export const BRIDGE_COMMANDS = [
   "session.input",
   "session.cancel",
   "projects.list",
+  "folders.remove",
 ] as const;
 /** Reserved names have no executable payload schema until their feature ships. */
 export const BridgeReservedCommand = z.enum([
@@ -45,7 +46,6 @@ export const BridgeReservedCommand = z.enum([
   "trust.revoke",
   "desktop.wake",
   "folders.request",
-  "folders.remove",
   "agents.install",
   "agents.update",
   "agents.signIn",
@@ -61,6 +61,7 @@ export const BRIDGE_COMMAND_DEADLINE_MS: Record<BridgeCommandName, number> = {
   "session.input": 10_000,
   "session.cancel": 5_000,
   "projects.list": 10_000,
+  "folders.remove": 10_000,
 };
 
 export const BridgeErrorCode = z.enum([
@@ -155,7 +156,11 @@ export type AgentsDetectResult = z.infer<typeof AgentsDetectResult>;
 export const AllowedFolder = z.object({ path: z.string().min(1).max(1024), name: z.string().min(1).max(200) });
 export type AllowedFolder = z.infer<typeof AllowedFolder>;
 export const ProjectsListPayload = z.object({});
-export const ProjectsListResult = z.object({ folders: z.array(AllowedFolder), updatedAt: EpochMs });
+export const ProjectsListResult = z.object({
+  canRemove: z.boolean().optional(),
+  folders: z.array(AllowedFolder),
+  updatedAt: EpochMs,
+});
 export type ProjectsListResult = z.infer<typeof ProjectsListResult>;
 
 export const RunBudget = z.object({
@@ -228,6 +233,7 @@ export const BridgeCommandPayloads = {
   "session.start": SessionStartPayload,
   "session.input": SessionInputPayload,
   "session.cancel": SessionCancelPayload,
+  "folders.remove": z.object({ path: AllowedFolder.shape.path }).strict(),
   "projects.list": ProjectsListPayload,
 } as const;
 export const BridgeCommandResults = {
@@ -235,6 +241,7 @@ export const BridgeCommandResults = {
   "session.start": SessionStartResult,
   "session.input": SessionInputResult,
   "session.cancel": SessionCancelResult,
+  "folders.remove": ProjectsListResult,
   "projects.list": ProjectsListResult,
 } as const;
 export type BridgeCommandPayload<N extends BridgeCommandName> = z.input<(typeof BridgeCommandPayloads)[N]>;

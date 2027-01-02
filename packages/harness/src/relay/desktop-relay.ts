@@ -171,6 +171,9 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     const folder = await this.ctx.storage.get<string>("folder:" + d.id);
     return { ...d, defaultFolder: d.folders.find((f) => f.path === folder)?.path };
   }
+  async removeFolder(id: string, path: string, updatedAt: number) {
+    return this.core.removeFolder(id, path, updatedAt);
+  }
   async setDefaultFolder(id: string, folder: string) {
     if (!this.core.getDesktop(id)?.folders.some((f) => f.path === folder)) return false;
     await this.ctx.storage.put("folder:" + id, folder);

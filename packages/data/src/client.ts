@@ -682,6 +682,8 @@ export function createApiClient(options: ApiClientOptions) {
     listDesktops: () => call("listDesktops"),
     getDesktop: (desktopId: string) => call("getDesktop", { params: { desktopId } }),
     detectDesktopAgents: (desktopId: string) => call("detectDesktopAgents", { params: { desktopId } }),
+    desktopFolder: (desktopId: string, body: RouteBody<"desktopFolder">) =>
+      call("desktopFolder", { params: { desktopId }, body }),
     revokeDesktop: (desktopId: string) => call("revokeDesktop", { params: { desktopId } }),
     confirmDesktopPairing: (code: string) => call("confirmDesktopPairing", { body: { code } }),
     /** Desktop daemon side (no auth): start code Pairing and poll it. */

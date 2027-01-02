@@ -264,6 +264,9 @@ export const EditComputer = z.object({
 });
 export type EditComputer = z.infer<typeof EditComputer>;
 
+export const DesktopFolderAction = z
+  .object({ action: z.literal("remove"), path: AllowedFolder.shape.path, updatedAt: z.number().int().nonnegative() })
+  .strict();
 export const DesktopView = z.object({
   id: Id,
   name: z.string(),
@@ -275,7 +278,7 @@ export const DesktopView = z.object({
   presence: DesktopPresence,
   pairedAt: Timestamp,
   lastSeenAt: Timestamp.nullable(),
-  /** Read-only on web. Empty list = `No access`. */
+  canRemoveFolder: z.boolean().optional(),
   folders: z.array(AllowedFolder),
   defaultFolder: z.string().optional(),
   foldersUpdatedAt: Timestamp.nullable(),

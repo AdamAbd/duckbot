@@ -516,8 +516,9 @@ impl Bridge {
     }
 
     fn projects_payload(&self) -> Value {
-        let folders: Vec<Value> = self.folders.list().into_iter().map(|f| json!({ "path": f.path, "name": f.name })).collect();
-        json!({ "folders": folders, "updatedAt": self.folders.updated_at() })
+        let (entries, updated_at) = self.folders.snapshot();
+        let folders: Vec<Value> = entries.into_iter().map(|f| json!({ "path": f.path, "name": f.name })).collect();
+        json!({ "canRemove": true, "folders": folders, "updatedAt": updated_at })
     }
 
     /// Add a folder picked in the native picker. Never called with a path from the relay.
@@ -570,6 +571,15 @@ impl Bridge {
                 expect_empty_object(&payload)?;
                 let agents = agents::detect_all(self.runner().locator()).await;
                 Ok(json!({ "agents": agents }))
+            }
+            RelayCommand::FoldersRemove => {
+                let path = payload.get("path").and_then(Value::as_str)
+                    .filter(|p| !p.is_empty() && payload.as_object().is_some_and(|o| o.len() == 1))
+                    .ok_or_else(|| BridgeError::new(ErrorCode::InvalidPayload, "Expected an allowed folder"))?;
+                if let Some(folder) = self.folders.list().iter().find(|f| f.path == path) {
+                    self.folder_removed(&folder.id).map_err(|_| BridgeError::new(ErrorCode::SessionBusy, "Cannot remove folder"))?;
+                }
+                Ok(self.projects_payload())
             }
             RelayCommand::ProjectsList => {
                 expect_empty_object(&payload)?;

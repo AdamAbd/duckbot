@@ -371,6 +371,43 @@ describe("M3 Bridge: Pairing and device auth", () => {
     },
   );
 
+  it("refuses removal while a Run starts and keeps a removal during authentication", async () => {
+    const t = setup();
+    const path = repo();
+    const d = new FakeDaemon({ protocol: 2, folders: [{ path, name: "app" }] });
+    daemons.push(d);
+    const id = await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.canRemoveFolder);
+    const start = t.relay.startSession("bot", id, { runId: "run_race", projectDir: path + "/child" });
+    expect(t.relay.removeFolder(id, path, 0)).toBe(false);
+    await start;
+    t.duringVerify(async () => expect(t.relay.removeFolder(id, path, 0)).toBe(true));
+    await t.connect(d);
+    await until(() => d.folders.length === 0);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+  });
+
+  it("blocks offline access and reconciles a removal on reconnect", async () => {
+    const t = setup();
+    const path = repo();
+    const d = new FakeDaemon({ protocol: 2, folders: [{ path, name: "app" }] });
+    daemons.push(d);
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.folders.length);
+    socket.close(1000, "bye");
+    expect(t.relay.removeFolder(id, path, 0)).toBe(true);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+    expect(await t.relay.startSession("bot", id, { runId: "run_new", projectDir: path })).toMatchObject({
+      ok: false,
+      error: { code: "folder_not_allowed" },
+    });
+    await t.connect(d);
+    await until(() => d.folders.length === 0);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+  });
+
   it("accepts a correctly signed hello, lists folders read-only, and shows presence", async () => {
     const t = setup();
     const folder = repo();

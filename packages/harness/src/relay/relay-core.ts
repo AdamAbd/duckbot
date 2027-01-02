@@ -110,6 +110,9 @@ interface DeviceRow {
 }
 
 const MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS folder_support (desktop_id TEXT PRIMARY KEY)`,
+  `CREATE TABLE IF NOT EXISTS removed_folders (desktop_id TEXT, path TEXT, PRIMARY KEY(desktop_id,path))`,
+  `CREATE TABLE IF NOT EXISTS run_folders (run_id TEXT PRIMARY KEY, path TEXT)`,
   `CREATE TABLE IF NOT EXISTS devices (
     desktop_id TEXT PRIMARY KEY, public_key TEXT NOT NULL, name TEXT NOT NULL, platform TEXT NOT NULL,
     app_version TEXT, paired_at INTEGER NOT NULL, revoked_at INTEGER, last_seen_at INTEGER,
@@ -117,6 +120,8 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY, desktop_id TEXT NOT NULL, bot_name TEXT NOT NULL,
     started_at INTEGER NOT NULL, ended_at INTEGER)`,
+  `CREATE TRIGGER IF NOT EXISTS release_run_folder AFTER UPDATE OF ended_at ON runs WHEN NEW.ended_at IS NOT NULL BEGIN DELETE FROM run_folders WHERE run_id=NEW.run_id; END`,
+  `CREATE TRIGGER IF NOT EXISTS forget_run_folder AFTER DELETE ON runs BEGIN DELETE FROM run_folders WHERE run_id=OLD.run_id; END`,
   `CREATE TABLE IF NOT EXISTS bots (bot_name TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS pairing_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL)`,
 ];
@@ -303,6 +308,7 @@ export class RelayCore {
         return fallback;
       }
     };
+    const removed = this.removed(d.desktop_id);
     const connection = sockets[0]?.attachment();
     const protocol = connection ? (connection.protocol ?? 1) : undefined;
     return {
@@ -316,7 +322,8 @@ export class RelayCore {
       pairedAt: new Date(d.paired_at).toISOString(),
       // A delayed close or ping must not move the start of sleep.
       lastSeenAt: iso(d.presence === "asleep" ? d.presence_at : lastSeen),
-      folders: parse<AllowedFolder[]>(d.folders, []),
+      canRemoveFolder: protocol !== 1 && this.supportsRemoval(d.desktop_id),
+      folders: parse<AllowedFolder[]>(d.folders, []).filter((f) => !removed.includes(f.path)),
       foldersUpdatedAt: iso(d.folders_at),
       agents: parse<DetectedAgent[]>(d.agents, []),
       agentsCheckedAt: iso(d.agents_at),
@@ -347,6 +354,8 @@ export class RelayCore {
     const d = this.device(desktopId);
     if (!d || d.revoked_at !== null) return false;
     this.p.sql.exec("UPDATE devices SET revoked_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
+    this.p.sql.exec("DELETE FROM removed_folders WHERE desktop_id=?", desktopId);
+    this.p.sql.exec("DELETE FROM folder_support WHERE desktop_id=?", desktopId);
     for (const s of this.socketsOf(desktopId, false)) {
       try {
         s.send(JSON.stringify({ v: s.attachment()?.protocol ?? 1, kind: "revoked" }));
@@ -501,6 +510,8 @@ export class RelayCore {
         maxFrameBytes: BRIDGE_MAX_FRAME_BYTES,
       }),
     );
+    if (hello.v === 1) this.p.sql.exec("DELETE FROM folder_support WHERE desktop_id=?", att.desktopId);
+    else for (const path of this.removed(att.desktopId)) this.sendRemoval(att.desktopId, path);
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Without a wait: a Run that starts now is not in `activeRuns`.
     if (hello.name || hello.platform) void this.p.saveDevice(att.desktopId, hello.name, hello.platform);
@@ -545,9 +556,62 @@ export class RelayCore {
     logEvent("info", "relay.offline", {});
   }
 
+  private supportsRemoval(id: string) {
+    return this.p.sql.exec("SELECT 1 FROM folder_support WHERE desktop_id=?", id).toArray().length > 0;
+  }
+
+  private removed(id: string) {
+    return this.p.sql
+      .exec("SELECT path FROM removed_folders WHERE desktop_id=?", id)
+      .toArray()
+      .map((row) => String(row.path));
+  }
+
+  // No await between the Run check and the durable block. startSession reserves its folder the same way.
+  removeFolder(id: string, path: string, updatedAt: number) {
+    const desktop = this.getDesktop(id);
+    if (
+      !desktop?.canRemoveFolder ||
+      !desktop.folders.some((f) => f.path === path) ||
+      this.device(id)?.folders_at !== updatedAt
+    )
+      return false;
+    const active = this.p.sql
+      .exec(
+        "SELECT f.path FROM runs r LEFT JOIN run_folders f ON f.run_id=r.run_id WHERE r.desktop_id=? AND r.ended_at IS NULL",
+        id,
+      )
+      .toArray();
+    if (
+      active.some(
+        (r) =>
+          r.path == null ||
+          r.path === path ||
+          String(r.path).startsWith(path + "/") ||
+          String(r.path).startsWith(path + "\\"),
+      )
+    )
+      return false;
+    this.p.sql.exec("INSERT INTO removed_folders VALUES (?,?)", id, path);
+    this.sendRemoval(id, path);
+    return true;
+  }
+
+  private sendRemoval(id: string, path: string) {
+    void this.command(id, "folders.remove", { path }).then((r) => {
+      if (r.ok) this.storeFolders(id, r.payload);
+    });
+  }
+
   private storeFolders(desktopId: string, payload: unknown): void {
     const parsed = ProjectsListResult.safeParse(payload);
-    if (!parsed.success) return;
+    if (!parsed.success || parsed.data.updatedAt < (this.device(desktopId)?.folders_at ?? 0)) return;
+    if (parsed.data.canRemove && this.socketsOf(desktopId)[0]?.attachment()?.protocol === 2)
+      this.p.sql.exec("INSERT OR IGNORE INTO folder_support VALUES (?)", desktopId);
+    for (const path of this.removed(desktopId)) {
+      if (!parsed.data.folders.some((f) => f.path === path))
+        this.p.sql.exec("DELETE FROM removed_folders WHERE desktop_id=? AND path=?", desktopId, path);
+    }
     this.p.sql.exec(
       "UPDATE devices SET folders = ?, folders_at = ? WHERE desktop_id = ?",
       JSON.stringify(parsed.data.folders),
@@ -669,7 +733,7 @@ export class RelayCore {
     }
     const v = socket.attachment()?.protocol ?? 1;
     const active = BridgeCommandName.safeParse(name);
-    if (!active.success) {
+    if (!active.success || (v === 1 && name.startsWith("folders."))) {
       const reserved = BridgeReservedCommand.safeParse(name).success;
       if (reserved && v === 2)
         return Promise.resolve({
@@ -730,7 +794,24 @@ export class RelayCore {
 
   /** `session.start` for a Bot. The relay remembers which Bot owns the Run. */
   async startSession(botName: string, desktopId: string, payload: { runId: string } & Record<string, unknown>) {
+    const path = typeof payload.projectDir === "string" ? payload.projectDir : "";
+    const desktop = this.getDesktop(desktopId);
+    if (
+      path &&
+      !path.startsWith("@bot/") &&
+      desktop?.foldersUpdatedAt &&
+      (!desktop.folders.some(
+        (f) => path === f.path || path.startsWith(f.path + "/") || path.startsWith(f.path + "\\"),
+      ) ||
+        path.split(/[\\/]/).includes(".."))
+    ) {
+      return {
+        ok: false as const,
+        error: { code: "folder_not_allowed" as const, message: "Check the folder in Settings." },
+      };
+    }
     this.rememberBot(botName);
+    this.p.sql.exec("INSERT OR REPLACE INTO run_folders VALUES (?,?)", payload.runId, path);
     this.p.sql.exec(
       "INSERT OR REPLACE INTO runs (run_id, desktop_id, bot_name, started_at, ended_at) VALUES (?, ?, ?, ?, NULL)",
       payload.runId,
