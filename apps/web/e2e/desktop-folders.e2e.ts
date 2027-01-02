@@ -81,6 +81,7 @@ it.each(out ? [1440, 390] : [1440])(
         `([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Cancel").click(),true)`,
       );
       await poll(async () => !(await api.getComputers()).desktops[0]?.folderRequest);
+      await until(surface, '!document.body.innerText.includes("Allow it on MacBook Pro")');
       const menu = `document.querySelector('[aria-label="~/Documents/Reports options"]')`;
       await until(surface, "!!" + menu, 15000);
       await surface.js("(" + menu + ".click(),true)");
@@ -112,7 +113,7 @@ it.each(out ? [1440, 390] : [1440])(
         expect(await surface.js<boolean>(`document.body.innerText.includes(${JSON.stringify(folder)})`)).toBe(true);
         await capture(surface, "allow-" + width);
         await surface.js(
-          `([...document.querySelectorAll('[role=alertdialog] button')].find(b=>b.innerText.trim()==="Allow").click(),true)`,
+          `([...document.querySelectorAll('[role=dialog] button,[role=alertdialog] button')].find(b=>b.textContent.trim()==="Allow").click(),true)`,
         );
         await poll(async () => (await desktop())?.folders.some((f) => f.path === folder));
       }

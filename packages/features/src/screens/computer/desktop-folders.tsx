@@ -163,7 +163,7 @@ export function RemoteFolders({
     <Box className="flex flex-col gap-2">
       <ListSection
         legend="Folders"
-        action={desktop.canRequestFolder && !request ? <RequestDialog desktop={desktop} /> : undefined}
+        action={desktop.canRequestFolder ? <RequestDialog desktop={desktop} /> : undefined}
         items={[
           ...(request
             ? [pendingRow(desktop, request)]
@@ -261,6 +261,7 @@ function RequestDialog({ desktop, local = false }: { desktop: DesktopView; local
           size={kind === "desktop" ? "icon-sm" : "icon"}
           className="rounded-full"
           aria-label="Add folder"
+          disabled={!!desktop.folderRequest}
           onClick={() => {
             action.reset();
             setAdding(true);
