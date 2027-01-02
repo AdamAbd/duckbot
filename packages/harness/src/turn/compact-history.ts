@@ -65,12 +65,14 @@ function toolChars(tool: unknown): number {
 
 /** Estimated tokens of the system prompts and tools (names, descriptions, JSON schemas) of one request. */
 export function requestOverheadTokens(
-  systemPrompts: ReadonlyArray<string> | undefined,
+  systemPrompts: ReadonlyArray<string | { content: string }> | undefined,
   tools: ReadonlyArray<unknown> | undefined,
 ): number {
   let chars = 0;
   if (systemPrompts) {
-    for (const prompt of systemPrompts) chars += prompt.length;
+    for (const prompt of systemPrompts) {
+      chars += typeof prompt === "string" ? prompt.length : prompt.content.length;
+    }
   }
   if (tools) {
     for (const tool of tools) chars += toolChars(tool);
