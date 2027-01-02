@@ -16,6 +16,7 @@ mod rpc;
 #[cfg(any(test, feature = "fake-relay"))]
 pub mod fake_relay;
 pub mod folders;
+pub mod folder_request;
 mod limits;
 // Unix-only tests (shell scripts, symlinks, process groups). Windows CI runs the rest.
 #[cfg(all(test, unix))]

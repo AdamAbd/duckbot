@@ -3,7 +3,13 @@ import { isTauri } from "./platform/tauri";
 import { shouldRetryQuery, authProvidersOptions, useApiClient, usePlatform } from "@duckbot/data";
 import { useQuery } from "@tanstack/react-query";
 import * as features from "@duckbot/features";
-import { DesktopAlerts, FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
+import {
+  DesktopFolderQuestion,
+  DesktopAlerts,
+  FeaturesRoot,
+  browserStorage,
+  type FeaturesConfig,
+} from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
 import {
   createHashHistory,
@@ -71,7 +77,12 @@ function DesktopRoot() {
   return (
     <TanstackNavigation>
       <FeaturesRoot config={config}>
-        {(!isTauri() || getCurrentWebviewWindow().label === "main") && <DesktopAlerts />}
+        {(!isTauri() || getCurrentWebviewWindow().label === "main") && (
+          <>
+            <DesktopAlerts />
+            <DesktopFolderQuestion />
+          </>
+        )}
         <DesktopEffects>
           <Outlet />
         </DesktopEffects>

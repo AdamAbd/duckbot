@@ -371,6 +371,79 @@ describe("M3 Bridge: Pairing and device auth", () => {
     },
   );
 
+  it("refuses removal while a Run starts and keeps a removal during authentication", async () => {
+    const t = setup();
+    const path = repo();
+    const d = new FakeDaemon({ protocol: 2, folders: [{ path, name: "app" }] });
+    daemons.push(d);
+    const id = await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.canRemoveFolder);
+    const start = t.relay.startSession("bot", id, { runId: "run_race", projectDir: path + "/child" });
+    expect(t.relay.removeFolder(id, path, 0)).toBe(false);
+    await expect(start).resolves.toMatchObject({ ok: false, error: { code: "agent_not_installed" } });
+    t.duringVerify(async () => expect(t.relay.removeFolder(id, path, 0)).toBe(true));
+    await t.connect(d);
+    await until(() => d.folders.length === 0);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+  });
+
+  it("keeps a request offline and consumes only a current answer from that Desktop", async () => {
+    const t = setup();
+    const d = new FakeDaemon({ protocol: 2 });
+    const other = new FakeDaemon({ protocol: 2 });
+    daemons.push(d, other);
+    const id = await t.pair(d);
+    await t.pair(other);
+    await t.connect(other);
+    const socket = await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.canRequestFolder);
+    socket.close(1000, "offline");
+    const ask = { action: "request" as const, path: "/project", surface: "mobile" as const };
+    expect(t.relay.changeFolder(id, ask)).toBe(true);
+    const request = t.relay.getDesktop(id)!.folderRequest!;
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+    await t.connect(d);
+    await until(() => d.received.some((f) => f.name === "folders.request"));
+    const answer = { id: request.id, allow: true };
+    other.event("folders.answer", answer);
+    await Promise.resolve();
+    expect(t.relay.getDesktop(id)?.folderRequest?.id).toBe(request.id);
+    t.silentFor(86_400_000);
+    d.event("folders.answer", answer);
+    await Promise.resolve();
+    expect(t.relay.getDesktop(id)?.folderRequest?.expired).toBe(true);
+    expect(t.relay.changeFolder(id, ask)).toBe(true);
+    const fresh = t.relay.getDesktop(id)!.folderRequest!;
+    expect(fresh.id).not.toBe(request.id);
+    d.event("folders.answer", answer);
+    d.event("folders.answer", { id: fresh.id, allow: true });
+    d.event("folders.answer", { id: fresh.id, allow: true });
+    await until(() => !t.relay.getDesktop(id)?.folderRequest);
+    await Promise.resolve();
+    expect(d.received.filter((f) => (f.payload as { action?: string })?.action === "commit")).toHaveLength(1);
+  });
+
+  it("blocks offline access and reconciles a removal on reconnect", async () => {
+    const t = setup();
+    const path = repo();
+    const d = new FakeDaemon({ protocol: 2, folders: [{ path, name: "app" }] });
+    daemons.push(d);
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    await until(() => t.relay.getDesktop(id)?.folders.length);
+    socket.close(1000, "bye");
+    expect(t.relay.removeFolder(id, path, 0)).toBe(true);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+    expect(await t.relay.startSession("bot", id, { runId: "run_new", projectDir: path })).toMatchObject({
+      ok: false,
+      error: { code: "folder_not_allowed" },
+    });
+    await t.connect(d);
+    await until(() => d.folders.length === 0);
+    expect(t.relay.getDesktop(id)?.folders).toEqual([]);
+  });
+
   it("accepts a correctly signed hello, lists folders read-only, and shows presence", async () => {
     const t = setup();
     const folder = repo();

@@ -9,6 +9,7 @@
 export { appRoutes, featureRoutes, matchRoute, RegistryOutlet } from "./routes";
 export * from "./navigation";
 export { FeaturesRoot, useFeaturesConfig, type FeaturesConfig } from "./app/config";
+export { DesktopFolderQuestion } from "./screens/computer/folder-question";
 export { DesktopAlerts } from "./app/desktop-alerts";
 export { browserStorage } from "./app/browser-storage";
 export {

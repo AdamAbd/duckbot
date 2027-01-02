@@ -97,6 +97,23 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     let changed = relay.wait_event(T, |e| e["name"] == "folders.changed").await.unwrap();
     assert_eq!(changed["payload"]["folders"][0]["path"], fx.repo.to_str().unwrap());
 
+    let request = tempfile::tempdir().unwrap();
+    let id = "8a5aeea0-f3a4-40e4-9f02-61604bc7a003";
+    let desktop = hello["desktopId"].as_str().unwrap();
+    let show = json!({"action":"show","desktopId":desktop,"id":id,"path":request.path().canonicalize().unwrap(),
+        "surface":"mobile","createdAt":super::protocol::now_ms()});
+    let commit = json!({"action":"commit","desktopId":desktop,"id":id});
+    assert_eq!(relay.command("folders.request", show, T).await.unwrap()["ok"], true);
+    assert!(bridge.status().folder_request.is_some());
+    assert_eq!(relay.command("folders.request", commit.clone(), T).await.unwrap()["ok"], false);
+    assert_eq!(bridge.status().folders.len(), 1);
+    bridge.answer_folder(desktop, id, true).unwrap();
+    assert!(bridge.answer_folder(desktop, id, true).is_err());
+    assert_eq!(relay.command("folders.request", commit.clone(), T).await.unwrap()["ok"], true);
+    assert_eq!(relay.command("folders.request", commit, T).await.unwrap()["ok"], false);
+    assert_eq!(bridge.status().folders.len(), 2);
+    bridge.folder_removed(&bridge.status().folders[1].id).unwrap();
+
     // --- agents.detect ---
     let r = relay.command("agents.detect", json!({}), T).await.unwrap();
     assert_eq!(r["ok"], true);
@@ -122,7 +139,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     let perm = relay.wait_event(T, |e| e["name"] == "session.permission" && e["payload"]["runId"] == "run_c1").await.unwrap();
     assert_eq!(perm["payload"]["tool"], "Bash");
     assert_eq!(bridge.folder_removed(&folder.id).unwrap_err().to_string(), "folder in use");
-    assert_eq!(bridge.status().folders, vec![folder]);
+    assert_eq!(bridge.status().folders, vec![folder.clone()]);
     let request_id = perm["payload"]["requestId"].as_str().unwrap().to_string();
     let r = relay
         .command("session.input", json!({"runId": "run_c1", "type": "permission", "requestId": request_id, "decision": "allow"}), T)
@@ -212,6 +229,14 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
         assert!(relay.wait_event(T, |e| e["name"] == "presence.update" && e["payload"]["state"] == "online").await.is_some());
     }
 
+    for _ in 0..2 {
+        let result = relay.command("folders.remove", json!({"path": folder.path}), T).await.unwrap();
+        assert_eq!(result["payload"]["folders"], json!([]));
+        assert!(bridge.status().folders.is_empty());
+        assert!(fx.repo.is_dir());
+    }
+    bridge.folder_added(&fx.repo).unwrap();
+
     // --- revoke: stop, wipe the key and the folder list, show Pair again ---
     assert!(!bridge.status().folders.is_empty());
     relay.revoke();
@@ -230,6 +255,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn automatic_pairing_and_unpair() {
     let relay = FakeRelay::start(0).await.unwrap();
+    relay.use_version_one();
     let fx = fixture();
     let data = tempfile::tempdir().unwrap();
     let (ui, _) = ui();
@@ -244,7 +270,11 @@ async fn automatic_pairing_and_unpair() {
     let status = bridge.pair_start(PairMethod::Auto).await.unwrap();
     assert!(status.paired);
     assert!(relay.wait_connected(T).await);
+    assert_eq!(relay.last_hello().unwrap()["protocol"], 1);
     bridge.folder_added(&fx.repo).unwrap();
+    let result = relay.command("folders.remove", json!({"path":fx.repo}), T).await.unwrap();
+    assert_eq!(result["error"]["code"], "unknown_command");
+    assert_eq!(bridge.status().folders.len(), 1);
     let status = bridge.unpair().await.unwrap();
     assert!(!status.paired);
     assert!(status.folders.is_empty(), "unpair returns to No access");

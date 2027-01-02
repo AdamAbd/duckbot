@@ -5,12 +5,12 @@ This document is the wire contract between the `DesktopRelay` Durable Object and
 - **Status:** Frozen on 2026-12-11. Do not edit the sections above "Changes". Add a dated entry in "Changes" for each change.
 - **Zod mirror:** `packages/domain/src/bridge.ts` (`@duckbot/domain`). The Zod schemas and this document must agree. If they disagree, this document is correct.
 - **Rust mirror:** `apps/desktop/src-tauri/src/bridge/protocol.rs`.
-- **Protocol version:** `1`.
+- **Protocol versions:** `1` and `2`.
 
 ## 1. Topology
 
 - One `DesktopRelay` DO per **User** (`idFromName(userId)`). One User can pair more than one Desktop. The DO keeps one WebSocket for each paired Desktop.
-- Only `BotAgent` DO sends commands to the relay. Web, Desktop SPA, and mobile Surfaces never send protocol frames. They use the HTTP routes in section 9 and the Thread WebSocket.
+- BotAgent sends Run commands. Settings uses the relay for folder changes. Web, Desktop SPA, and mobile Surfaces never send protocol frames. They use the HTTP routes in section 9 and the Thread WebSocket.
 - The daemon always opens the connection (outbound WSS). The relay never connects to the Desktop.
 
 ## 2. Identifiers and Encodings
@@ -194,7 +194,7 @@ Rules:
 
 ## 6. Commands (relay → daemon)
 
-Closed list. These are the only command names: `agents.detect`, `session.start`, `session.input`, `session.cancel`, `projects.list`.
+Closed list. Both versions support these commands: `agents.detect`, `session.start`, `session.input`, `session.cancel`, `projects.list`.
 
 ### 6.1 `agents.detect`
 
@@ -315,7 +315,7 @@ Result payload: `{ "accepted": true }`. Errors: `session_not_found`, `request_no
 { "folders": [ { "path": "/Users/me/code/app", "name": "app" } ], "updatedAt": 1765440000000 }
 ```
 
-The folder list is edited only in the Desktop app. Web shows it read-only. An empty list means `No access`.
+Only Desktop can grant access. An empty list means `No access`.
 
 ## 7. Events (daemon → relay)
 
@@ -572,7 +572,6 @@ Version 2 reserves these command names.
 | --- | --- |
 | Remote access | `view.start`, `view.control`, `view.end`, `trust.revoke` |
 | Wake | `desktop.wake` |
-| Folders | `folders.request`, `folders.remove` |
 | Coding Agents | `agents.install`, `agents.update`, `agents.signIn` |
 
 The relay and Desktop refuse each reserved command with `command_disabled` on version 2.
@@ -580,3 +579,28 @@ On version 1 these names return `unknown_command`. Other unknown names return `u
 The relay sends no refused command to Desktop. Desktop starts no action for a refused command.
 Before the first remote access release, version 2 can add media setup messages and an optional session heartbeat.
 These messages require the media decision and matching schemas. This change enables neither media nor remote access.
+
+### Version 2 folder removal
+
+Desktop advertises `canRemove: true` in the folder list. The relay remembers support while Desktop is offline.
+The relay refuses removal during a Run in the folder. Otherwise it hides the folder immediately.
+It sends `folders.remove` with `{ path }` and a 10 second deadline, also after reconnection.
+Desktop removes only an exact entry and returns the current list. A missing entry counts as success.
+The relay ignores older lists and blocks the folder until Desktop confirms removal.
+Version 1 has no folder commands. Screen control and device trust stay disabled.
+
+### Version 2 folder requests
+
+Desktop advertises `canRequest: true` in its folder list.
+The relay saves one pending request per Desktop in the Durable Object of the User.
+The relay sends `folders.request` with `{ action: "show", desktopId, id, path, surface, createdAt }`.
+The Surface is `web`, `mobile` or `desktop`. The time is Unix milliseconds. The ID is a new UUID.
+On reconnect, the relay sends only an unexpired request. Cancellation sends `{ action: "cancel", desktopId, id }`.
+Desktop checks the directory and shows its real path, source and time.
+Desktop sends `folders.answer` with `{ id, allow }` on its authenticated connection.
+The relay consumes a matching answer once before 24 hours pass.
+For a yes, it returns `folders.request` with `{ action: "commit", desktopId, id }`.
+Only a local yes or existing access can prepare a commit. A command alone cannot grant access.
+Desktop checks the identity and expiry again. The command returns the folder list within 10 seconds.
+A folder with inherited access carries the root path in `inheritedFrom`. Removing the root also removes inherited entries.
+Errors use fixed messages. No response contains the name of an inaccessible folder.

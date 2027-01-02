@@ -171,6 +171,9 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     const folder = await this.ctx.storage.get<string>("folder:" + d.id);
     return { ...d, defaultFolder: d.folders.find((f) => f.path === folder)?.path };
   }
+  async changeFolder(id: string, input: import("@duckbot/domain").DesktopFolderAction) {
+    return this.core.changeFolder(id, input);
+  }
   async setDefaultFolder(id: string, folder: string) {
     if (!this.core.getDesktop(id)?.folders.some((f) => f.path === folder)) return false;
     await this.ctx.storage.put("folder:" + id, folder);
