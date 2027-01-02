@@ -1,4 +1,9 @@
-use super::{accounts, keys::Keys};
+use super::{
+    accounts, control,
+    keys::Keys,
+    launcher::{Launcher, UNSAFE},
+    runs::Runs,
+};
 use duckbot_bridge::{
     agents::AgentLocator,
     pairing::DeviceKeyStore,
@@ -64,13 +69,19 @@ pub fn run(command: &str) -> Result<i32> {
     if command == "pair" && (!io::stdin().is_terminal() || !io::stdout().is_terminal()) {
         return Err("Run duckbot pair in a terminal.");
     }
-    if !accounts::enter(command == "pair").map_err(|_| SETUP)? {
+    let Some(ids) = accounts::check(command == "pair").map_err(|_| SETUP)? else {
         return Ok(if command == "status" {
             status(false)
         } else {
             0
         });
-    }
+    };
+    let launcher = if command == "pair" {
+        Some(Launcher::start(ids).map_err(|_| UNSAFE)?)
+    } else {
+        None
+    };
+    accounts::enter(ids).map_err(|_| SETUP)?;
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -101,7 +112,9 @@ pub fn run(command: &str) -> Result<i32> {
     if running {
         return Err(BUSY);
     }
-    for path in ["online", "stop"] {
+    let launcher = launcher.ok_or(UNSAFE)?;
+    launcher.connect(None).map_err(|_| UNSAFE)?;
+    for path in ["online", "stop", "control"] {
         if Path::new(path).try_exists().map_err(|_| STORAGE)? {
             fs::remove_file(path).map_err(|_| STORAGE)?;
         }
@@ -118,11 +131,12 @@ pub fn run(command: &str) -> Result<i32> {
     };
     tokio::runtime::Runtime::new()
         .map_err(|_| STORAGE)?
-        .block_on(connect(origin))
+        .block_on(connect(origin, launcher, ids.run))
 }
 
-async fn connect(origin: String) -> Result<i32> {
+async fn connect(origin: String, launcher: Launcher, uid: u32) -> Result<i32> {
     let name = fs::read_to_string("/proc/sys/kernel/hostname").map_err(|_| STORAGE)?;
+    let runs = Runs::new(origin.clone(), uid, launcher);
     let cfg = BridgeConfig {
         data_dir: accounts::HOME.into(),
         api_origin: origin,
@@ -133,7 +147,9 @@ async fn connect(origin: String) -> Result<i32> {
             home: accounts::HOME.into(),
         },
     };
-    let bridge = Bridge::pairing_only(cfg, DeviceKeyStore::new(Box::new(Keys)));
+    let bridge = Bridge::server(cfg, DeviceKeyStore::new(Box::new(Keys)), runs.clone());
+    runs.bridge.set(std::sync::Arc::downgrade(&bridge)).unwrap();
+    let listener = tokio::net::UnixListener::bind("control").map_err(|_| STORAGE)?;
     let start = async {
         if bridge.status().paired {
             bridge.resume().await;
@@ -180,6 +196,7 @@ async fn connect(origin: String) -> Result<i32> {
     };
     tokio::select! {
         result = start => result,
+        _ = control::serve(listener,runs,bridge.clone())=>Err(STORAGE),
         _ = async { while !Path::new("stop").exists() { tokio::time::sleep(Duration::from_millis(100)).await; } } => Ok(0),
     }
 }
