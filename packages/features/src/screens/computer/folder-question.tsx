@@ -3,23 +3,32 @@ import type { FolderRequest } from "@duckbot/domain";
 import { ActionDialog, Box, Text, Icon } from "@duckbot/ui";
 import { Folder } from "lucide-react";
 import { useState } from "react";
+import { dayKey, hm, shortDay, useNow } from "../desk/shared";
 import { useBridge } from "./bridge";
 
 export function DesktopFolderQuestion() {
   const local = useBridge();
-  const user = useMe().data?.user.id;
+  const user = useMe().data?.user;
   const id = local?.status?.desktopId;
   const question = local?.status?.folderRequest;
   return user && local && id && question && local.bridge.answerFolder ? (
-    <Question key={user + question.id} bridge={local.bridge} desktopId={id} request={question} />
+    <Question
+      key={user.id + question.id}
+      zone={user.timezone ?? "UTC"}
+      bridge={local.bridge}
+      desktopId={id}
+      request={question}
+    />
   ) : null;
 }
 
 function Question({
+  zone,
   bridge,
   desktopId,
   request,
 }: {
+  zone: string;
   bridge: DesktopBridge;
   desktopId: string;
   request: FolderRequest;
@@ -27,6 +36,7 @@ function Question({
   // A different signed-in account cannot see the request of this Pairing.
   const { data } = useComputers({ refreshMs: 5000 });
   const pending = data?.desktops.find((d) => d.id === desktopId)?.folderRequest;
+  const now = useNow(60_000);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!pending || pending.id !== request.id || pending.expired || pending.failed) return null;
@@ -44,7 +54,7 @@ function Question({
       open
       wide
       title="Allow this folder?"
-      description={"Asked from your " + source + ", " + new Date(request.createdAt).toLocaleString() + "."}
+      description={"Asked from your " + source + ", " + askedAt(request.createdAt, now, zone) + "."}
       onOpenChange={(open) => {
         if (!open) answer(false);
       }}
@@ -61,4 +71,13 @@ function Question({
       </Box>
     </ActionDialog>
   );
+}
+
+function askedAt(createdAt: number, now: number, zone: string) {
+  const minutes = Math.floor((now - createdAt) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes === 1) return "1 minute ago";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const at = new Date(createdAt);
+  return `${shortDay(dayKey(at, zone))} · ${hm(at, zone)}`;
 }

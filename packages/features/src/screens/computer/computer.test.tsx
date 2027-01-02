@@ -581,6 +581,7 @@ describe("DesktopFolders (F3)", () => {
     );
     const dialog = within(await screen.findByRole("dialog", { name: "Allow this folder?" }));
     expect(dialog.getByText(question.path)).toBeTruthy();
+    expect(dialog.getByText("Asked from your phone, just now.")).toBeTruthy();
     expect(answer).not.toHaveBeenCalled();
     fireEvent.click(dialog.getByRole("button", { name: "Allow" }));
     expect(answer).toHaveBeenCalledExactlyOnceWith(DESKTOP.id, question.id, true);
