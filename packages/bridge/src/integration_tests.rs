@@ -122,7 +122,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     let perm = relay.wait_event(T, |e| e["name"] == "session.permission" && e["payload"]["runId"] == "run_c1").await.unwrap();
     assert_eq!(perm["payload"]["tool"], "Bash");
     assert_eq!(bridge.folder_removed(&folder.id).unwrap_err().to_string(), "folder in use");
-    assert_eq!(bridge.status().folders, vec![folder]);
+    assert_eq!(bridge.status().folders, vec![folder.clone()]);
     let request_id = perm["payload"]["requestId"].as_str().unwrap().to_string();
     let r = relay
         .command("session.input", json!({"runId": "run_c1", "type": "permission", "requestId": request_id, "decision": "allow"}), T)
