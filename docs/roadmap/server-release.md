@@ -17,8 +17,9 @@ The command writes no files.
 4. Select Read for Account Settings, Workers Scripts, D1, Workers KV Storage, Workers R2 Storage and Vectorize.
 5. Enter the token at the hidden prompt. Never include it in a command.
 6. If the token gives access to multiple accounts, select the account number. Check the name and ID.
-7. Review the proposed address, resources, data destinations and [billing page](https://dash.cloudflare.com/billing).
-8. Press Enter for No. Revoke the token after the check.
+7. If the command lists installations, select the installation number.
+8. Review the proposed address, resources, data destinations and [billing page](https://dash.cloudflare.com/billing).
+9. Press Enter for No. Revoke the token after the check.
 
 The command keeps the token in memory. It sends only GET requests to `https://api.cloudflare.com/client/v4/`.
 It rejects redirects. It does not use a saved Cloudflare login.
@@ -27,7 +28,8 @@ A pipe or a CI job stops before the token prompt.
 
 The command shows Read access. It cannot verify permission to create resources or the exact account limits.
 It shows the visible counts and the default limits for the Free and Paid plans.
-A page or a region can contain only part of the account data.
+The command reads numbered pages. It stops for a continuation cursor, inconsistent totals or an incomplete list.
+The check covers only resources visible to the token in the selected jurisdiction.
 Check the limits for [Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/limits/),
 [KV](https://developers.cloudflare.com/kv/platform/limits/), [R2](https://developers.cloudflare.com/r2/platform/limits/),
 [Vectorize](https://developers.cloudflare.com/vectorize/platform/limits/) and [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/).
@@ -35,9 +37,38 @@ The check stops if the proposed resources exceed the default Paid limit.
 A missing Read permission also stops the check. This includes Vectorize.
 The Worker controls access to all five Durable Object classes. The API lists their namespaces together.
 
-Each check proposes a new installation name. The Worker has one KV namespace.
+The Worker has one KV namespace. Its title is the Worker name with the suffix `-kv`.
 The terminal controls the colors and font. The command uses plain text in both themes.
 No answer changes the account. Even `y` shows `Installation is not available yet.` and exits with status 1.
+
+## Installation records on Linux and macOS
+
+The check reads `~/.duckbot-installations/<installation ID>.json`. It never creates a record.
+One record selects that installation. With several records, select a number. The command reuses the selected name.
+The selected Cloudflare account ID must match the record.
+
+Without a record, the check proposes a random name only for a preview.
+A visible resource named `duckbot` or starting with `duckbot-` stops this preview.
+Names cannot prove ownership. The check cannot detect resources in another account or outside token access.
+For an existing server, use the original computer or restore the record from a trusted backup.
+Do not create a record from a resource name.
+
+The User must own the directory (mode `0700`) and each file (mode `0600`). Links are invalid.
+Keep only record files in this directory. Restore damaged files from backup.
+If a `.pending` file remains, first make sure all installer commands have stopped.
+Move the pending file outside the directory. Check the last saved record against Cloudflare before you continue.
+Never use a pending file as proof of ownership.
+
+The installation module provides `create`, `load`, `list` and `complete` for the future installer.
+Create a record only after confirmation. Save each completed step before the next change.
+Use the returned record for the next step. A stale record cannot replace a newer record.
+The module flushes an exclusive pending file and renames it over the previous file.
+
+Format 1 stores the installation ID, account ID, resource IDs, release manifest digest, migration version and completed steps.
+It accepts no Secret fields. The resource steps use the Worker tag, D1 UUID, KV ID and five Durable Object namespace IDs.
+For R2 and Vectorize, the check compares the expected name and creation time. These lists give no immutable ID.
+A missing identity, a changed identity or an unrecorded target stops the check.
+The migrations step stores the migration version.
 
 ## Owner steps
 
