@@ -8,6 +8,8 @@
   "files": [
     "duckbot.cjs",
     "release.cjs",
+    "terminal.cjs",
+    "account.cjs",
     "release-key.cjs",
     "dist/pin.json",
     "dist/server.bin"

@@ -21,11 +21,11 @@ function startBridge(system, args) {
 /**
  * @typedef {{ output?: string, error?: string, status?: number }} Result
  * @param {string[]} argv
- * @param {Map<string, (args: string[]) => Result>} installer
+ * @param {Map<string, (args: string[]) => Result | Promise<Result>>} installer
  * @param {Set<string>} bridge
- * @returns {Result}
+ * @returns {Promise<Result>}
  */
-function run(
+async function run(
   argv,
   installer = new Map([["deploy", deploy]]),
   bridge = new Set(),
@@ -50,10 +50,17 @@ function run(
 }
 
 if (require.main === module) {
-  const result = run(process.argv.slice(2));
-  if (result.error) process.stderr.write(result.error + "\n");
-  if (result.output) process.stdout.write(result.output + "\n");
-  process.exitCode = result.error ? 1 : (result.status ?? 0);
+  run(process.argv.slice(2)).then(
+    (result) => {
+      if (result.error) process.stderr.write(result.error + "\n");
+      if (result.output) process.stdout.write(result.output + "\n");
+      process.exitCode = result.error ? 1 : (result.status ?? 0);
+    },
+    () => {
+      process.stderr.write("The command could not finish.\n");
+      process.exitCode = 1;
+    },
+  );
 }
 
 module.exports = { run };

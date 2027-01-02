@@ -35,22 +35,26 @@ it("rejects unavailable commands without printing input", () => {
 const installer = new Map([["remove", (args: string[]) => ({ output: args.join(" ") })]]);
 const bridge = new Set(["unpair"]);
 
-it("groups shipped commands and runs the installer without a Bridge", () => {
-  const help = run(["--help"], installer, bridge).output;
+it("groups shipped commands and runs the installer without a Bridge", async () => {
+  const help = (await run(["--help"], installer, bridge)).output;
   expect(help).toContain("Installer commands:\n  remove\n\nBridge commands:\n  unpair");
-  expect(run(["remove", "--keep"], installer, bridge)).toEqual({ output: "--keep" });
+  expect(await run(["remove", "--keep"], installer, bridge)).toEqual({ output: "--keep" });
 });
 
-it("rejects shared and reversed names before dispatch", () => {
-  expect(() => run([], installer, new Set(["remove"]))).toThrow();
-  expect(() => run([], new Map(), new Set(["remove"]))).toThrow();
-  expect(() => run([], new Map([["unpair", () => ({})]]))).toThrow();
-  expect(() => run([], new Map([["other", () => ({})]]), new Set(["other"]))).toThrow();
+it("rejects shared and reversed names before dispatch", async () => {
+  await expect(run([], installer, new Set(["remove"]))).rejects.toThrow();
+  await expect(run([], new Map(), new Set(["remove"]))).rejects.toThrow();
+  await expect(run([], new Map([["unpair", () => ({})]]))).rejects.toThrow();
+  await expect(run([], new Map([["other", () => ({})]]), new Set(["other"]))).rejects.toThrow();
 });
 
-it("distinguishes unsupported systems from a missing Bridge package", () => {
-  expect(run(["unpair"], installer, bridge, "other")).toEqual({ error: "The Bridge does not support this system." });
-  expect(run(["unpair"], installer, bridge, "linux-x64")).toEqual({ error: "The Bridge binary is not installed." });
+it("distinguishes unsupported systems from a missing Bridge package", async () => {
+  expect(await run(["unpair"], installer, bridge, "other")).toEqual({
+    error: "The Bridge does not support this system.",
+  });
+  expect(await run(["unpair"], installer, bridge, "linux-x64")).toEqual({
+    error: "The Bridge binary is not installed.",
+  });
 });
 
 it("shows deploy in the installer group and hides unexpected arguments", () => {
