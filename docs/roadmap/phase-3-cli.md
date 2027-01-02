@@ -2,7 +2,7 @@
 
 [Computers flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180786) · Code check 24 December 2026
 
-**Status:** The owner approved the Settings layout and the decisions below on 24 December 2026. The layout is in the Figma library and in lanes 06.01 to 06.14. The milestones are still a proposal. No Development Plan board exists yet. The private `duckbot` package supplies help and version options. It has no installer or Bridge commands yet.
+**Status:** The owner approved the Settings layout and the decisions below on 24 December 2026. The layout is in the Figma library and in lanes 06.01 to 06.14. The milestones are still a proposal. No Development Plan board exists yet. The private `duckbot` package supplies help and version options. Its [deploy command](server-release.md) checks a server release. It has no Bridge commands yet.
 
 **Goal:** The User adds a computer that has no screen. The User also manages folders and Coding Agents without a trip to that computer.
 

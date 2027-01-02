@@ -23,7 +23,7 @@ it("prints the package version", () => {
 });
 
 it("rejects unavailable commands without printing input", () => {
-  for (const name of ["deploy", "remove", "pair", "unpair", "secret-value"]) {
+  for (const name of ["remove", "pair", "unpair", "secret-value"]) {
     expect(cli("--help").stdout).not.toContain(name);
     const result = cli(name, "secret-value");
     expect(result.status).toBe(1);
@@ -44,11 +44,25 @@ it("groups shipped commands and runs the installer without a Bridge", () => {
 it("rejects shared and reversed names before dispatch", () => {
   expect(() => run([], installer, new Set(["remove"]))).toThrow();
   expect(() => run([], new Map(), new Set(["remove"]))).toThrow();
-  expect(() => run([], new Map([["unpair", () => {}]]))).toThrow();
-  expect(() => run([], new Map([["other", () => {}]]), new Set(["other"]))).toThrow();
+  expect(() => run([], new Map([["unpair", () => ({})]]))).toThrow();
+  expect(() => run([], new Map([["other", () => ({})]]), new Set(["other"]))).toThrow();
 });
 
 it("distinguishes unsupported systems from a missing Bridge package", () => {
   expect(run(["unpair"], installer, bridge, "other")).toEqual({ error: "The Bridge does not support this system." });
   expect(run(["unpair"], installer, bridge, "linux-x64")).toEqual({ error: "The Bridge binary is not installed." });
+});
+
+it("refuses deploy without a pinned public key", () => {
+  const result = cli("deploy");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toBe("No release public key is pinned. Installation stopped.\n");
+});
+
+it("shows deploy in the installer group and hides unexpected arguments", () => {
+  expect(cli("--help").stdout).toContain("Installer commands:\n  deploy");
+  const result = cli("deploy", "secret-value");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toBe("Usage: duckbot deploy\n");
 });
