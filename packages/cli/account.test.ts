@@ -145,6 +145,8 @@ it.each([
   ["/accounts?page=1&per_page=50", 403, "Account Settings Read"],
   ["/workers/subdomain", 403, "Workers Scripts Read (workers.dev)"],
   ["/d1/database", 401, "expired"],
+  ["/user/tokens/verify", 400, "expired or invalid"],
+  ["/d1/database", 400, "Check your connection"],
   ["/workers/scripts", 429, "limit reached"],
   ["/workers/durable_objects/namespaces", Array(496).fill({}), "Default limit reached"],
   ["/user/tokens/verify", { status: "active" }, "within 24 hours"],

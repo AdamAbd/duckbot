@@ -60,7 +60,8 @@ async function checkAccount({ ask, write, request }) {
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
-    if (response.status === 401) throw expired;
+    // Cloudflare answers 400 to a token with an incorrect format, for example after an incomplete paste.
+    if (response.status === 401 || (response.status === 400 && path === "/user/tokens/verify")) throw expired;
     if (response.status === 429) throw limited;
     if (response.status === 403) return null;
     if (!response.ok) throw new Error();
