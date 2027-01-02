@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vite-plus/test";
 import { fakeDoStorage } from "../testing/do-sqlite";
-import { backupPage, pause, resume, waitForBackup } from "./backup";
+import { backupPage, gateBackup, pause, resume } from "./backup";
 
 it.each(["release", "expiry"])("keeps events through a restart until %s", async (end) => {
   vi.useFakeTimers();
@@ -11,17 +11,29 @@ it.each(["release", "expiry"])("keeps events through a restart until %s", async 
     pause(storage, lease);
     expect(() => pause(storage, { ...lease, id: "two" })).toThrow();
     const calls: string[] = [];
-    const tasks = ["message", "alarm"].map(async (x) => {
-      await waitForBackup(storage);
-      calls.push(x);
-    });
+    class ObjectAfterRestart {
+      ctx = { storage };
+      env = { BACKUPS: {} };
+      async webSocketMessage() {
+        calls.push("message");
+      }
+      async alarm() {
+        calls.push("alarm");
+      }
+      async heartbeat() {
+        calls.push("heartbeat");
+      }
+    }
+    gateBackup(ObjectAfterRestart.prototype);
+    const object = new ObjectAfterRestart();
+    const tasks = [object.webSocketMessage(), object.alarm(), object.heartbeat()];
     resume(storage, "two");
     await vi.advanceTimersByTimeAsync(500);
     expect(calls).toEqual([]);
     if (end === "release") resume(storage, "one");
     await vi.advanceTimersByTimeAsync(end === "release" ? 500 : 90000);
     await Promise.all(tasks);
-    expect(calls).toEqual(["message", "alarm"]);
+    expect(calls).toEqual(["message", "alarm", "heartbeat"]);
   } finally {
     vi.useRealTimers();
   }

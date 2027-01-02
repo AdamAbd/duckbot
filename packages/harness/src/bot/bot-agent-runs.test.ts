@@ -1946,13 +1946,27 @@ describe("A message that the Surface sends again (#53)", () => {
     const bot = t.boot();
     await bot.onMessage(connect("c1").connection, frame("run_1", "/slowstep"));
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("working"));
+    t.storage.db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10001)
+      INSERT INTO messages(id,thread_id,role,parts,seq,created_at) SELECT 'old_'||i,'history','assistant','[]',i,i FROM n`);
     await bot.pauseBackup({ id: "one", until: Date.now() + 90000 });
     const sends = ["c1", "c2"].map((id) => bot.onMessage(connect(id).connection, frame("run_2", "Another message")));
     await vi.waitFor(() => expect(t.storage.kv.get("duckbot:waiting:run_2")).toBeDefined());
     expect(userMessages(t)).toHaveLength(1);
-    const page = await bot.readBackup("one");
-    expect(JSON.stringify(page)).toContain("working");
-    expect(JSON.stringify(page)).not.toContain("Another message");
+    let cursor: string | undefined;
+    let history = 0,
+      working = false;
+    do {
+      const page = await bot.readBackup("one", cursor);
+      for (const table of page.tables) {
+        if (table.name === "messages") history += table.rows.filter((row) => row.thread_id === "history").length;
+        if (table.name === "turns")
+          working ||= table.rows.some((row) => row.status === "working" && row.run_id === "run_1");
+      }
+      expect(JSON.stringify(page)).not.toContain("Another message");
+      cursor = page.next;
+    } while (cursor);
+    expect(working).toBe(true);
+    expect(history).toBe(10001);
     await bot.resumeBackup("one");
     await Promise.all(sends);
     expect(userMessages(t).map((m) => m.id)).toEqual(["usr_run_1", "usr_run_2"]);
