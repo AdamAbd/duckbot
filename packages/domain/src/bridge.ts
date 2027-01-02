@@ -153,7 +153,11 @@ export const AgentsDetectPayload = z.object({});
 export const AgentsDetectResult = z.object({ agents: z.array(DetectedAgent) });
 export type AgentsDetectResult = z.infer<typeof AgentsDetectResult>;
 
-export const AllowedFolder = z.object({ path: z.string().min(1).max(1024), name: z.string().min(1).max(200) });
+export const AllowedFolder = z.object({
+  inheritedFrom: z.string().max(1024).optional(),
+  path: z.string().min(1).max(1024),
+  name: z.string().min(1).max(200),
+});
 export type AllowedFolder = z.infer<typeof AllowedFolder>;
 export const ProjectsListPayload = z.object({});
 export const ProjectsListResult = z.object({

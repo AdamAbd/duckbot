@@ -574,7 +574,13 @@ impl Bridge {
 
     fn projects_payload(&self) -> Value {
         let (entries, updated_at) = self.folders.snapshot();
-        let folders: Vec<Value> = entries.into_iter().map(|f| json!({ "path": f.path, "name": f.name })).collect();
+        let folders: Vec<Value> = entries.iter().map(|f| {
+            let mut value = json!({ "path": f.path, "name": f.name });
+            if let Some(root) = f.parent.as_ref().and_then(|id| entries.iter().find(|p| &p.id == id)) {
+                value["inheritedFrom"] = json!(root.path);
+            }
+            value
+        }).collect();
         json!({ "canRequest": true, "canRemove": true, "folders": folders, "updatedAt": updated_at })
     }
 

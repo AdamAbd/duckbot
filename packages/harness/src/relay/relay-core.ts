@@ -335,7 +335,9 @@ export class RelayCore {
         this.p.sql.exec("SELECT 1 FROM request_support WHERE desktop_id=?", d.desktop_id).toArray().length > 0,
       folderRequest: this.folderRequest(d.desktop_id),
       canRemoveFolder: protocol !== 1 && this.supportsRemoval(d.desktop_id),
-      folders: parse<AllowedFolder[]>(d.folders, []).filter((f) => !removed.includes(f.path)),
+      folders: parse<AllowedFolder[]>(d.folders, []).filter(
+        (f) => !removed.includes(f.path) && (!f.inheritedFrom || !removed.includes(f.inheritedFrom)),
+      ),
       foldersUpdatedAt: iso(d.folders_at),
       agents: parse<DetectedAgent[]>(d.agents, []),
       agentsCheckedAt: iso(d.agents_at),

@@ -602,4 +602,5 @@ The relay consumes a matching answer once before 24 hours pass.
 For a yes, it returns `folders.request` with `{ action: "commit", desktopId, id }`.
 Only a local yes or existing access can prepare a commit. A command alone cannot grant access.
 Desktop checks the identity and expiry again. The command returns the folder list within 10 seconds.
+A folder with inherited access carries the root path in `inheritedFrom`. Removing the root also removes inherited entries.
 Errors use fixed messages. No response contains the name of an inaccessible folder.

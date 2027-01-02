@@ -42,6 +42,7 @@ function Question({
   return (
     <ActionDialog
       open
+      wide
       title="Allow this folder?"
       description={"Asked from your " + source + ", " + new Date(request.createdAt).toLocaleString() + "."}
       onOpenChange={(open) => {

@@ -31,6 +31,7 @@ import {
   pauseResultMessage,
   type PauseResult,
 } from "./index";
+import { DesktopFolderQuestion } from "./folder-question";
 import { presenceText } from "./computers-settings";
 
 beforeAll(stubDom);
@@ -556,6 +557,34 @@ describe("PairDesktop (F2)", () => {
 });
 
 describe("DesktopFolders (F3)", () => {
+  it("shows the resolved local path and answers only with the Desktop and request IDs", async () => {
+    const question = {
+      id: crypto.randomUUID(),
+      surface: "mobile" as const,
+      createdAt: Date.now(),
+      path: "/Users/test/Work/site",
+    };
+    const bridge = fakeBridge({ paired: true, desktopId: DESKTOP.id, folderRequest: question });
+    const answer = vi.fn(async () => {});
+    bridge.answerFolder = answer;
+    const client = fakeClient({
+      me: async () => ({ user: { id: "user_1" } }),
+      getComputers: async () =>
+        view([{ ...DESKTOP, folderRequest: { ...question, path: "~/Work/site", expired: false, failed: false } }]),
+    });
+    render(
+      <Providers client={client}>
+        <Desktop bridge={bridge}>
+          <DesktopFolderQuestion />
+        </Desktop>
+      </Providers>,
+    );
+    const dialog = within(await screen.findByRole("dialog", { name: "Allow this folder?" }));
+    expect(dialog.getByText(question.path)).toBeTruthy();
+    expect(answer).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Allow" }));
+    expect(answer).toHaveBeenCalledExactlyOnceWith(DESKTOP.id, question.id, true);
+  });
   it("refreshes Runs when the Bridge refuses removal after a Run starts", async () => {
     const bridge = fakeBridge({
       paired: true,

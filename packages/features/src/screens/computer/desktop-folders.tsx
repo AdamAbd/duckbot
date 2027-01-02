@@ -261,6 +261,7 @@ export function RemoteFolders({
       ) : null}
       {adding ? (
         <FormDialog
+          wide
           title="Add a folder"
           description={"On " + desktop.name}
           secondaryAction={null}
