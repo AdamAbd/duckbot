@@ -217,7 +217,7 @@ function checkResources(record, name, inventory, pending = {}, intentional = fal
         if (
           !intent ||
           !row[identity] ||
-          (key === "worker" && !row.tags?.includes("install-" + intent)) ||
+          (key === "worker" && (!Array.isArray(row.tags) || !row.tags.includes("install-" + intent))) ||
           (namespace && !pending.worker && !record.resourceIds.worker)
         )
           return mismatch;

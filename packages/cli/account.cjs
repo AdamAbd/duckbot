@@ -14,7 +14,6 @@ const resources = [
     permission: "Workers Scripts (Durable Objects)",
     free: 100,
     paid: 500,
-    needed: classes.length,
   },
 ];
 const unchanged = "  Nothing was changed.";
@@ -217,11 +216,6 @@ async function checkAccount({
       limits.push(
         "  " + resource.permission + " Read: " + count + " visible, " + resource.free + " / " + resource.paid + "\n",
       );
-      const saved =
-        resource.key === "namespaces"
-          ? classes.filter((key) => record?.resourceIds[key]).length
-          : Number(Boolean(record?.resourceIds[resource.key]));
-      if (count + (resource.needed ?? 1) - saved > resource.paid) full.push(resource.permission);
     }
     if (missing.length) {
       for (const permission of missing) write("  Missing permission: " + permission + "\n");
@@ -232,6 +226,12 @@ async function checkAccount({
     const mismatch = checkResources(record, name, inventory, pending, mode === "--new" && records.length > 0);
     const names = resourceNames(record, name);
     if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
+    const present = { ...record?.resourceIds, ...pending };
+    for (const resource of resources) {
+      const needed = resource.key === "namespaces" ? classes : [resource.key];
+      const additions = needed.filter((key) => !present[key]).length;
+      if (inventory[resource.key].length + additions > resource.paid) full.push(resource.permission);
+    }
     if (!record) write("  No local record. For an existing server, restore its record from backup.\n");
     write("  Address     https://" + worker + "." + subdomain + ".workers.dev\n");
     write(limits.join(""));

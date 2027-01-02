@@ -101,6 +101,15 @@ function cloud(home: string) {
       .find((item: { writer?: number }) => item.writer);
     if (!record) unsafe.push("record");
     const create = (key: string, row: Row) => {
+      const identities: Record<string, string> = {
+        "d1/database": "database",
+        "r2/buckets": "bucket",
+        "storage/kv/namespaces": "kv",
+        "vectorize/v2/indexes": "index",
+        "workers/scripts": "worker",
+      };
+      const intent = record?.intents?.[identities[key]!];
+      if (!intent || !JSON.stringify(row).includes(intent)) unsafe.push("intent");
       tables[key]!.push(row);
       writes.push(key);
       stop("after " + key);
@@ -135,12 +144,26 @@ function cloud(home: string) {
     }
     if (path === "workers/assets/upload") return result({ jwt: "uploaded" });
     if (path.endsWith("/schedules") || path.endsWith("/subdomain")) {
+      if (path.endsWith("/schedules") && (init.method !== "PUT" || body.length !== 1 || body[0].cron !== "17 * * * *"))
+        unsafe.push("schedule");
+      if (
+        path.endsWith("/subdomain") &&
+        (init.method !== "POST" || body.enabled !== true || body.previews_enabled !== false)
+      )
+        unsafe.push("address");
       stop("address");
       return result({});
     }
     if (init.body instanceof FormData) {
       const metadata = JSON.parse(await (init.body.get("metadata") as Blob).text());
       if (!init.body.has(metadata.main_module) || metadata.assets.jwt !== "uploaded") unsafe.push("bundle");
+      if (
+        !metadata.assets.config.run_worker_first ||
+        !metadata.bindings.some((binding: Row) => binding.name === "OWNER_SETUP" && binding.text === "pending")
+      )
+        unsafe.push("open worker");
+      if (metadata.bindings.find((binding: Row) => binding.name === "DB")?.database_id !== uuid)
+        unsafe.push("D1 binding");
       const script = path.split("/")[2];
       stop("before workers/scripts");
       bindings = metadata.bindings.map((b: Row) => {
@@ -299,4 +322,14 @@ it("requires --new to start another installation", async ({ onTestFinished }) =>
   const records = installations(home).list();
   expect(records).toHaveLength(2);
   expect(records).toContainEqual(first);
+});
+
+it("recovers a tagged Worker even when it took the last available slot", async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), "duckbot-install-"));
+  onTestFinished(() => rmSync(home, { recursive: true }));
+  const api = cloud(home);
+  await api.run("after workers/scripts");
+  for (let i = 0; i < 499; i++) api.tables["workers/scripts"]!.push({ id: "other-" + i });
+  expect(await api.run("", "--resume")).toContain("works once");
+  expect(api.secrets).toHaveLength(5);
 });

@@ -6,6 +6,7 @@ const { qr } = require("./qr.cjs");
 const steps = ["Database", "Stores and file bucket", "Search index", "Keys", "Server", "Address and HTTPS", "Check"];
 
 function upgrade(url, signal) {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     function finish(ok) {
