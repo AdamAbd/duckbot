@@ -3257,7 +3257,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .orderBy(asc(schema.messages.seq))
       .all()
       .filter((r) => !context || context === threadId || isOwn(r.runId));
-    const omitToolsFor = this.finishedHeartbeatRunIds(rawRows, activeRunId);
+    const omitToolsFor = this.finishedHeartbeatRunIds(threadId, activeRunId);
     const rows = rawRows.map((r) => {
       const parts = r.parts as MessagePart[];
       const omitTools = r.role === "assistant" && r.runId !== null && omitToolsFor.has(r.runId);
@@ -3279,80 +3279,37 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /**
-   * Run IDs of finished Heartbeats in `rows` whose tool calls and tool results stay out of later
-   * Model requests. Active Heartbeats and Heartbeats waiting for an Approval or Secret keep them.
+   * Run IDs of finished Heartbeats in this thread. Their tool calls and results stay out of later Model
+   * requests. An active Heartbeat, or one that waits for an Approval or a Secret, keeps them.
+   * One join finds them, because a query in a Durable Object has at most 100 bindings.
    */
-  private finishedHeartbeatRunIds(
-    rows: ReadonlyArray<{ role: string; parts: unknown; runId: string | null }>,
-    activeRunId?: string,
-  ): Set<string> {
-    const runIds = [...new Set(rows.filter((r) => r.role === "assistant" && r.runId).map((r) => r.runId!))];
-    if (runIds.length === 0) return new Set();
-    const turnsByRun = new Map(
-      this.db
-        .select({ runId: schema.turns.runId, origin: schema.turns.origin, status: schema.turns.status })
-        .from(schema.turns)
-        .where(inArray(schema.turns.runId, runIds))
-        .all()
-        .map((t) => [t.runId, t]),
-    );
-    const missing = runIds.filter((id) => !turnsByRun.has(id));
-    const fallbackRuns =
-      missing.length > 0
-        ? new Map(
-            this.db
-              .select({ id: schema.runs.id, origin: schema.runs.origin, status: schema.runs.status })
-              .from(schema.runs)
-              .where(inArray(schema.runs.id, missing))
-              .all()
-              .map((r) => [r.id, r]),
-          )
-        : new Map<string, { id: string; origin: RunOrigin; status: string }>();
+  private finishedHeartbeatRunIds(threadId: string, activeRunId?: string): Set<string> {
+    const { messages, turns, runs } = schema;
+    const heartbeats = this.db
+      .select({ runId: messages.runId, parts: messages.parts, status: turns.status })
+      .from(messages)
+      .leftJoin(turns, eq(turns.runId, messages.runId))
+      .leftJoin(runs, eq(runs.id, messages.runId))
+      .where(
+        and(
+          eq(messages.threadId, threadId),
+          eq(messages.role, "assistant"),
+          sql`coalesce(${turns.origin}, ${runs.origin}) = 'heartbeat'`,
+        ),
+      )
+      .all()
+      .map((r) => ({ ...r, runId: r.runId!, root: this.rootRunId(r.runId!) }));
+    if (heartbeats.length === 0) return new Set();
 
-    const heartbeatRuns = runIds.filter(
-      (id) => (turnsByRun.get(id)?.origin ?? fallbackRuns.get(id)?.origin) === "heartbeat",
-    );
-    if (heartbeatRuns.length === 0) return new Set();
-
-    const activeRoot = activeRunId ? this.rootRunId(activeRunId) : null;
-    const rootOf = new Map(heartbeatRuns.map((id) => [id, this.rootRunId(id)]));
-    const rootIds = [...new Set(rootOf.values())];
-    const rootRuns = new Map(
-      this.db
-        .select({ id: schema.runs.id, status: schema.runs.status })
-        .from(schema.runs)
-        .where(inArray(schema.runs.id, rootIds))
-        .all()
-        .map((r) => [r.id, r.status]),
-    );
-
-    const keepRoots = new Set<string>();
-    for (const id of heartbeatRuns) {
-      const root = rootOf.get(id)!;
-      const turnStatus = turnsByRun.get(id)?.status;
-      const runStatus = rootRuns.get(root);
-      if (
-        root === activeRoot ||
-        turnStatus === "working" ||
-        turnStatus === "waiting" ||
-        runStatus === "running" ||
-        runStatus === "waiting"
-      ) {
-        keepRoots.add(root);
-      }
+    const keep = new Set(activeRunId ? [this.rootRunId(activeRunId)] : []);
+    for (const { root, status, parts } of heartbeats) {
+      if (keep.has(root)) continue;
+      const run = this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, root)).get()?.status;
+      const open = status === "working" || status === "waiting" || run === "running" || run === "waiting";
+      const ended = [status, run].some((s) => s === "stopped" || s === "failed");
+      if (open || (!ended && hasPendingSecretRequest(parts as MessagePart[]))) keep.add(root);
     }
-    for (const r of rows) {
-      if (r.role !== "assistant" || !r.runId) continue;
-      const root = rootOf.get(r.runId);
-      if (!root || keepRoots.has(root)) continue;
-      const turnStatus = turnsByRun.get(r.runId)?.status;
-      const runStatus = rootRuns.get(root);
-      if (turnStatus === "stopped" || turnStatus === "failed" || runStatus === "stopped" || runStatus === "failed")
-        continue;
-      if (hasPendingSecretRequest(r.parts as MessagePart[])) keepRoots.add(root);
-    }
-
-    return new Set(heartbeatRuns.filter((id) => !keepRoots.has(rootOf.get(id)!)));
+    return new Set(heartbeats.filter((r) => !keep.has(r.root)).map((r) => r.runId));
   }
 
   /** The request that this turn answers. An email Run answers its email, and a chat turn never does. */

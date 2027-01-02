@@ -545,6 +545,49 @@ describe("Heartbeat tool results in later Model requests (#501)", () => {
     expect(chatRequest).toContainEqual({ role: "assistant", content: "Okay, I skipped creating that task." });
   });
 
+  it("answers in a chat with more than 100 earlier reports", async () => {
+    const t = setup();
+    for (let i = 0; i < 120; i += 1) {
+      const runId = `run_hb_many_${i}`;
+      t.db
+        .insert(schema.turns)
+        .values({
+          runId,
+          threadId: DEFAULT_THREAD_ID,
+          origin: "heartbeat",
+          status: "done",
+          failedSteps: 0,
+          assistantMessageId: `msg_${runId}`,
+          startedAt: i,
+          endedAt: i,
+        })
+        .run();
+      t.db
+        .insert(schema.messages)
+        .values({
+          id: `msg_${runId}`,
+          threadId: DEFAULT_THREAD_ID,
+          role: "assistant",
+          parts: [
+            { type: "tool-call", id: `call_${i}`, name: "list_tasks", arguments: "{}", state: "complete" },
+            { type: "tool-result", toolCallId: `call_${i}`, content: "[]", state: "complete", outcome: "ok" },
+            { type: "text", content: `Report ${i}` },
+          ],
+          runId,
+          seq: i + 1,
+          createdAt: i,
+          delivery: "sent",
+        })
+        .run();
+    }
+    t.setScript([{ text: "Here is the newest." }]);
+    await t.sendChat("What is new?");
+    const request = t.seen.at(-1)!;
+    assertValidModelMessages(request);
+    expect(request.filter((m) => m.role === "assistant")).toHaveLength(120);
+    expect(request.some((m) => m.role === "tool")).toBe(false);
+  });
+
   it("keeps tool results for normal chat turns, Routines, and Triggers", async () => {
     const t = setup();
     // Normal chat turn with a tool call.
