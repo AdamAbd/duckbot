@@ -33,9 +33,12 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { AgentChat } from "./agent-chat";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
+import { compactHistory } from "./compact-history";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
+import { failureFields } from "./model-failure";
 import { isModelGone } from "./stopped-model";
 
 /**
@@ -505,6 +508,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const model = deps.models[attempt]!;
     current = model;
     let errorMessage: string | null = null;
+    let failure: ReturnType<typeof failureFields> | undefined;
     const effort = !(model.signedThinking && deps.resume);
 
     try {
@@ -533,7 +537,27 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         ...(model.modelOptions && effort ? { modelOptions: model.modelOptions as never } : {}),
         tools: gated.tools,
         agentLoopStrategy: maxIterations(MAX_MODEL_CALLS),
-        middleware: [gated.middleware, steerAndGuards, ...(deps.middleware ?? [])],
+        middleware: [
+          gated.middleware,
+          steerAndGuards,
+          ...(deps.middleware ?? []),
+          // The last one, so it counts the messages that the others add. A Coding Agent has its own limit.
+          ...(model.adapter instanceof AgentChat
+            ? []
+            : [
+                compactHistory({
+                  pinned: deps.sharedBotContext,
+                  onCompact: ({ before, messagesBefore, reason }) =>
+                    logEvent("info", "turn.compacted", {
+                      botId: ctx.botId,
+                      runId: ctx.runId,
+                      reason,
+                      inputTokens: before,
+                      count: messagesBefore,
+                    }),
+                }),
+              ]),
+        ],
         abortController: deps.abortController,
         // The log of an adapter can have the text of a vendor or the input of a tool.
         debug: false,
@@ -543,10 +567,13 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";
+          failure = failureFields(chunk);
           // The User pays also for an answer that failed.
           await countTokens(chunk as { usage?: unknown }, model);
           continue;
         }
+        // These events quote the removed messages. No Surface uses them.
+        if (chunk.type === EventType.CUSTOM && chunk.name.startsWith("compaction:")) continue;
         await handleChunk(chunk, model);
         deps.emit(chunk);
       }
@@ -569,7 +596,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
               ? "model_request"
               : "model_error";
-    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt });
+    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt, ...failure });
     const vendor = ModelVendorSchema.safeParse(model.vendor).data;
     const gone = code !== "model_server" && vendor !== undefined && isModelGone(errorMessage, model.stop);
     // The first Model without an answer is the one that the User must change.
