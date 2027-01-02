@@ -77,6 +77,7 @@ export {
 } from "./skills/github";
 export { parseClientFrame, SESSION_HEADER, SYNC_EVENTS, SYNC_FRAME_TYPE } from "./surfaces/ws-hub";
 export * from "./surfaces/email";
+export * from "./surfaces/telegram";
 export {
   messagingTool,
   receiveMessage,

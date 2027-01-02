@@ -146,6 +146,10 @@ export function emailSettingsOptions(api: ApiClient) {
   return queryOptions({ ...settings, queryKey: queryKeys.emailSettings, queryFn: () => api.getEmailSettings() });
 }
 
+export function telegramSettingsOptions(api: ApiClient) {
+  return queryOptions({ ...settings, queryKey: queryKeys.telegramSettings, queryFn: () => api.getTelegramSettings() });
+}
+
 export function notificationSettingsOptions(api: ApiClient) {
   return queryOptions({
     ...settings,

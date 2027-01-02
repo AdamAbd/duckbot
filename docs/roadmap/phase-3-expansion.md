@@ -293,6 +293,16 @@ Lanes 13.07, 13.08, and 13.10 of the [Notifications flowchart](https://www.figma
 Telegram repeats an update when the webhook does not return a 2XX status.
 It supplies `update_id` to find repeated updates. Send [about one message each second](https://core.telegram.org/bots/faq) to one chat.
 
+**M27-2 (2 January 2027):** [#548](https://github.com/AdamAbd/duckbot/issues/548) adds the Telegram account connection in Settings → Notifications (`?settings=notifications&view=telegram`).
+
+- The privacy notice shows before the token field. Nothing starts without `Continue`.
+- The server checks the token format and calls `getMe`. It seals the token and the webhook secret in `UserHub` Vault and includes both in Secret redaction.
+- The server sets the webhook with `secret_token` and `allowed_updates: ["message"]`. The webhook URL uses a random ID and never contains the token.
+- The link code has 192 random bits. Only its SHA-256 hash is stored. It works one time for 10 minutes in a private chat only.
+- One Telegram bot and one Telegram account belong to one User (`telegram_connections`). Messages before M27-3 start no Run.
+- `Disconnect` asks first, calls `deleteWebhook`, removes local state even when Telegram does not answer, and keeps all chats in Duck Bot.
+- Deleting the answering Bot moves Telegram to the Chief of Staff. Account deletion disconnects Telegram and deletes `telegram_connections`.
+
 ### WhatsApp and iMessage
 
 These Surfaces are not in the M27 exit criteria.

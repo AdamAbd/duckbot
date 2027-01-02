@@ -48,7 +48,8 @@ export type AppLogoName =
   | "notion"
   | "openai"
   | "openrouter"
-  | "slack";
+  | "slack"
+  | "telegram";
 
 /** A Bot as the UI shows it: a name and a duck. */
 export interface BotRef {

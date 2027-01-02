@@ -83,6 +83,7 @@ it("requires a decision for a new object key, bucket or asynchronous store", () 
       "computer/computer-service.ts this.agentsKey()",
       'hub/user-hub.ts "email:resend"',
       'hub/user-hub.ts "screen"',
+      'hub/user-hub.ts "telegram:connection"',
       "hub/user-hub.ts `composio-hook:${hookId}`",
       'relay/desktop-relay.ts "folder:" + id',
       'relay/desktop-relay.ts "userId"',

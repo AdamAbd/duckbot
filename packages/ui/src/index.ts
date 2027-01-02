@@ -198,6 +198,8 @@ export * from "./components/ui/popover";
 export type * from "./components/ui/popover.types";
 export * from "./components/ui/progress";
 export type * from "./components/ui/progress.types";
+export * from "./components/ui/qr-code";
+export type * from "./components/ui/qr-code.types";
 export * from "./components/ui/questionnaire";
 export type * from "./components/ui/questionnaire.types";
 export * from "./components/ui/radio-group";

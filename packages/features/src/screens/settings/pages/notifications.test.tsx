@@ -46,6 +46,16 @@ function open(
       client={fakeClient({
         me: async () => ({ user: USER, bots: [], hasModelKey: true }),
         getNotificationSettings: load,
+        getTelegramSettings: async () => ({
+          status: "disconnected",
+          publicUrlReady: true,
+          botUsername: null,
+          account: null,
+          answeringBotId: null,
+          sendApprovals: true,
+          sendFinishedWork: false,
+          linkExpiresAt: null,
+        }),
         updateNotificationSettings: save,
         listDevices: async () => [{ id: "d_1", name, app, lastUsedAt: NOW, current: true }],
         vapidKey: async () => ({ publicKey: "key" }),
@@ -116,7 +126,11 @@ const press = async (name: string) => fireEvent.click(await screen.findByRole("b
 const buttons = () =>
   screen
     .queryAllByRole("button")
-    .flatMap((b) => (["Send a test", "Edit"].includes(b.textContent!) ? [] : b.textContent));
+    .flatMap((b) =>
+      ["Send a test", "Edit", "Connect", "EmailEach Bot has its own address"].includes(b.textContent!)
+        ? []
+        : b.textContent,
+    );
 const focusApp = () => act(async () => focusManager.onFocus());
 
 describe("Tell me about", () => {
@@ -165,7 +179,7 @@ describe("Tell me about", () => {
     const titles = () => screen.getAllByRole("heading").map((h) => h.textContent);
     open({}, { getNotificationSettings: load });
     expect(screen.getByRole("progressbar", { name: "Loading" })).toBeTruthy();
-    expect(titles()).toEqual(["Tell me about", "Devices", "Quiet hours"]);
+    expect(titles()).toEqual(["Tell me about", "Devices", "Quiet hours", "Chat in other apps"]);
     cleanup();
 
     answer = offline;

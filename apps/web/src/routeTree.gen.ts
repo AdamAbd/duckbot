@@ -34,11 +34,12 @@ import { Route as ApiSkillChecksRouteImport } from './routes/api/skill-checks'
 import { Route as ApiSkillUpdatesRouteImport } from './routes/api/skill-updates'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
+import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as McpSignedInRouteImport } from './routes/mcp.signed-in'
-import { Route as ApiAdminSkillComparisonRouteImport } from './routes/api/admin.skill-comparison'
 import { Route as ApiAdminBotsRouteImport } from './routes/api/admin.bots'
+import { Route as ApiAdminSkillComparisonRouteImport } from './routes/api/admin.skill-comparison'
 import { Route as ApiAdminSkillsRouteImport } from './routes/api/admin.skills'
 import { Route as ApiAppsToolkitRouteImport } from './routes/api/apps.$toolkit'
 import { Route as ApiAppsRefreshRouteImport } from './routes/api/apps.refresh'
@@ -150,8 +151,9 @@ import { Route as ApiTasksTaskReleaseRouteImport } from './routes/api/tasks.$tas
 import { Route as ApiTasksTaskThreadRouteImport } from './routes/api/tasks.$task.thread'
 import { Route as ApiVaultRequestsIdRouteImport } from './routes/api/vault.requests.$id'
 import { Route as ApiVaultSecretsIdRouteImport } from './routes/api/vault.secrets.$id'
-import { Route as ApiWebhooksResendHookIdRouteImport } from './routes/api/webhooks.resend.$hookId'
 import { Route as ApiWebhooksComposioHookIdRouteImport } from './routes/api/webhooks.composio.$hookId'
+import { Route as ApiWebhooksResendHookIdRouteImport } from './routes/api/webhooks.resend.$hookId'
+import { Route as ApiWebhooksTelegramHookIdRouteImport } from './routes/api/webhooks.telegram.$hookId'
 import { Route as ApiAppsToolkitAccountsAccountRouteImport } from './routes/api/apps.$toolkit.accounts.$account'
 import { Route as ApiBotsBotApprovalsIdRouteImport } from './routes/api/bots.$bot.approvals.$id'
 import { Route as ApiBotsBotCodingRunsIdRouteImport } from './routes/api/bots.$bot.coding-runs.$id'
@@ -315,6 +317,11 @@ const ApiTasksRoute = ApiTasksRouteImport.update({
   path: '/api/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTelegramRoute = ApiTelegramRouteImport.update({
+  id: '/api/telegram',
+  path: '/api/telegram',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiUsageRoute = ApiUsageRouteImport.update({
   id: '/api/usage',
   path: '/api/usage',
@@ -330,14 +337,14 @@ const McpSignedInRoute = McpSignedInRouteImport.update({
   path: '/mcp/signed-in',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiAdminSkillComparisonRoute = ApiAdminSkillComparisonRouteImport.update({
-  id: '/api/admin/skill-comparison',
-  path: '/api/admin/skill-comparison',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiAdminBotsRoute = ApiAdminBotsRouteImport.update({
   id: '/api/admin/bots',
   path: '/api/admin/bots',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminSkillComparisonRoute = ApiAdminSkillComparisonRouteImport.update({
+  id: '/api/admin/skill-comparison',
+  path: '/api/admin/skill-comparison',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAdminSkillsRoute = ApiAdminSkillsRouteImport.update({
@@ -919,16 +926,21 @@ const ApiVaultSecretsIdRoute = ApiVaultSecretsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiVaultSecretsRoute,
 } as any)
-const ApiWebhooksResendHookIdRoute =
-  ApiWebhooksResendHookIdRouteImport.update({
-    id: '/api/webhooks/resend/$hookId',
-    path: '/api/webhooks/resend/$hookId',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiWebhooksComposioHookIdRoute =
   ApiWebhooksComposioHookIdRouteImport.update({
     id: '/api/webhooks/composio/$hookId',
     path: '/api/webhooks/composio/$hookId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiWebhooksResendHookIdRoute = ApiWebhooksResendHookIdRouteImport.update({
+  id: '/api/webhooks/resend/$hookId',
+  path: '/api/webhooks/resend/$hookId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiWebhooksTelegramHookIdRoute =
+  ApiWebhooksTelegramHookIdRouteImport.update({
+    id: '/api/webhooks/telegram/$hookId',
+    path: '/api/webhooks/telegram/$hookId',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiAppsToolkitAccountsAccountRoute =
@@ -1168,11 +1180,12 @@ export interface FileRoutesByFullPath {
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
+  '/api/telegram': typeof ApiTelegramRoute
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
-  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/bots': typeof ApiAdminBotsRoute
+  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1284,8 +1297,9 @@ export interface FileRoutesByFullPath {
   '/api/tasks/$task/thread': typeof ApiTasksTaskThreadRoute
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
-  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
+  '/api/webhooks/telegram/$hookId': typeof ApiWebhooksTelegramHookIdRoute
   '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
@@ -1350,11 +1364,12 @@ export interface FileRoutesByTo {
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
+  '/api/telegram': typeof ApiTelegramRoute
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
-  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/bots': typeof ApiAdminBotsRoute
+  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1466,8 +1481,9 @@ export interface FileRoutesByTo {
   '/api/tasks/$task/thread': typeof ApiTasksTaskThreadRoute
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
-  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
+  '/api/webhooks/telegram/$hookId': typeof ApiWebhooksTelegramHookIdRoute
   '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
@@ -1533,11 +1549,12 @@ export interface FileRoutesById {
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
+  '/api/telegram': typeof ApiTelegramRoute
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
-  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/bots': typeof ApiAdminBotsRoute
+  '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1649,8 +1666,9 @@ export interface FileRoutesById {
   '/api/tasks/$task/thread': typeof ApiTasksTaskThreadRoute
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
-  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/webhooks/resend/$hookId': typeof ApiWebhooksResendHookIdRoute
+  '/api/webhooks/telegram/$hookId': typeof ApiWebhooksTelegramHookIdRoute
   '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
@@ -1717,11 +1735,12 @@ export interface FileRouteTypes {
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
+    | '/api/telegram'
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
-    | '/api/admin/skill-comparison'
     | '/api/admin/bots'
+    | '/api/admin/skill-comparison'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -1833,8 +1852,9 @@ export interface FileRouteTypes {
     | '/api/tasks/$task/thread'
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
-    | '/api/webhooks/resend/$hookId'
     | '/api/webhooks/composio/$hookId'
+    | '/api/webhooks/resend/$hookId'
+    | '/api/webhooks/telegram/$hookId'
     | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
@@ -1899,11 +1919,12 @@ export interface FileRouteTypes {
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
+    | '/api/telegram'
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
-    | '/api/admin/skill-comparison'
     | '/api/admin/bots'
+    | '/api/admin/skill-comparison'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -2015,8 +2036,9 @@ export interface FileRouteTypes {
     | '/api/tasks/$task/thread'
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
-    | '/api/webhooks/resend/$hookId'
     | '/api/webhooks/composio/$hookId'
+    | '/api/webhooks/resend/$hookId'
+    | '/api/webhooks/telegram/$hookId'
     | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
@@ -2081,11 +2103,12 @@ export interface FileRouteTypes {
     | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
+    | '/api/telegram'
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
-    | '/api/admin/skill-comparison'
     | '/api/admin/bots'
+    | '/api/admin/skill-comparison'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -2197,8 +2220,9 @@ export interface FileRouteTypes {
     | '/api/tasks/$task/thread'
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
-    | '/api/webhooks/resend/$hookId'
     | '/api/webhooks/composio/$hookId'
+    | '/api/webhooks/resend/$hookId'
+    | '/api/webhooks/telegram/$hookId'
     | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
@@ -2264,11 +2288,12 @@ export interface RootRouteChildren {
   ApiSkillUpdatesRoute: typeof ApiSkillUpdatesRoute
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
+  ApiTelegramRoute: typeof ApiTelegramRoute
   ApiUsageRoute: typeof ApiUsageRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
   McpSignedInRoute: typeof McpSignedInRoute
-  ApiAdminSkillComparisonRoute: typeof ApiAdminSkillComparisonRoute
   ApiAdminBotsRoute: typeof ApiAdminBotsRoute
+  ApiAdminSkillComparisonRoute: typeof ApiAdminSkillComparisonRoute
   ApiAdminSkillsRoute: typeof ApiAdminSkillsRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiControlPlaneAgentsRoute: typeof ApiControlPlaneAgentsRouteWithChildren
@@ -2301,8 +2326,9 @@ export interface RootRouteChildren {
   ApiAuthDesktopProvidersRoute: typeof ApiAuthDesktopProvidersRoute
   ApiAuthDesktopStartRoute: typeof ApiAuthDesktopStartRoute
   ApiDevVendorPolicyAgentRoute: typeof ApiDevVendorPolicyAgentRoute
-  ApiWebhooksResendHookIdRoute: typeof ApiWebhooksResendHookIdRoute
   ApiWebhooksComposioHookIdRoute: typeof ApiWebhooksComposioHookIdRoute
+  ApiWebhooksResendHookIdRoute: typeof ApiWebhooksResendHookIdRoute
+  ApiWebhooksTelegramHookIdRoute: typeof ApiWebhooksTelegramHookIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -2482,6 +2508,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTasksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/telegram': {
+      id: '/api/telegram'
+      path: '/api/telegram'
+      fullPath: '/api/telegram'
+      preLoaderRoute: typeof ApiTelegramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/usage': {
       id: '/api/usage'
       path: '/api/usage'
@@ -2503,18 +2536,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof McpSignedInRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/admin/skill-comparison': {
-      id: '/api/admin/skill-comparison'
-      path: '/api/admin/skill-comparison'
-      fullPath: '/api/admin/skill-comparison'
-      preLoaderRoute: typeof ApiAdminSkillComparisonRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/admin/bots': {
       id: '/api/admin/bots'
       path: '/api/admin/bots'
       fullPath: '/api/admin/bots'
       preLoaderRoute: typeof ApiAdminBotsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/skill-comparison': {
+      id: '/api/admin/skill-comparison'
+      path: '/api/admin/skill-comparison'
+      fullPath: '/api/admin/skill-comparison'
+      preLoaderRoute: typeof ApiAdminSkillComparisonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/admin/skills': {
@@ -3294,6 +3327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVaultSecretsIdRouteImport
       parentRoute: typeof ApiVaultSecretsRoute
     }
+    '/api/webhooks/composio/$hookId': {
+      id: '/api/webhooks/composio/$hookId'
+      path: '/api/webhooks/composio/$hookId'
+      fullPath: '/api/webhooks/composio/$hookId'
+      preLoaderRoute: typeof ApiWebhooksComposioHookIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/webhooks/resend/$hookId': {
       id: '/api/webhooks/resend/$hookId'
       path: '/api/webhooks/resend/$hookId'
@@ -3301,11 +3341,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWebhooksResendHookIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/webhooks/composio/$hookId': {
-      id: '/api/webhooks/composio/$hookId'
-      path: '/api/webhooks/composio/$hookId'
-      fullPath: '/api/webhooks/composio/$hookId'
-      preLoaderRoute: typeof ApiWebhooksComposioHookIdRouteImport
+    '/api/webhooks/telegram/$hookId': {
+      id: '/api/webhooks/telegram/$hookId'
+      path: '/api/webhooks/telegram/$hookId'
+      fullPath: '/api/webhooks/telegram/$hookId'
+      preLoaderRoute: typeof ApiWebhooksTelegramHookIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/apps/$toolkit/accounts/$account': {
@@ -4350,11 +4390,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSkillUpdatesRoute: ApiSkillUpdatesRoute,
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
   ApiTasksRoute: ApiTasksRouteWithChildren,
+  ApiTelegramRoute: ApiTelegramRoute,
   ApiUsageRoute: ApiUsageRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
   McpSignedInRoute: McpSignedInRoute,
-  ApiAdminSkillComparisonRoute: ApiAdminSkillComparisonRoute,
   ApiAdminBotsRoute: ApiAdminBotsRoute,
+  ApiAdminSkillComparisonRoute: ApiAdminSkillComparisonRoute,
   ApiAdminSkillsRoute: ApiAdminSkillsRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiControlPlaneAgentsRoute: ApiControlPlaneAgentsRouteWithChildren,
@@ -4387,8 +4428,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthDesktopProvidersRoute: ApiAuthDesktopProvidersRoute,
   ApiAuthDesktopStartRoute: ApiAuthDesktopStartRoute,
   ApiDevVendorPolicyAgentRoute: ApiDevVendorPolicyAgentRoute,
-  ApiWebhooksResendHookIdRoute: ApiWebhooksResendHookIdRoute,
   ApiWebhooksComposioHookIdRoute: ApiWebhooksComposioHookIdRoute,
+  ApiWebhooksResendHookIdRoute: ApiWebhooksResendHookIdRoute,
+  ApiWebhooksTelegramHookIdRoute: ApiWebhooksTelegramHookIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

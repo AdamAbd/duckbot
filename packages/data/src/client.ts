@@ -221,7 +221,9 @@ export function createApiClient(options: ApiClientOptions) {
     if (query.length > 0) path += `?${new URLSearchParams(query).toString()}`;
     const res = await raw(path, {
       method: def.method,
-      ...(name === "changeEmailConnection" ? { redirect: "manual" as const, cache: "no-store" as const } : {}),
+      ...(name === "changeEmailConnection" || name === "changeTelegramConnection"
+        ? { redirect: "manual" as const, cache: "no-store" as const }
+        : {}),
       ...(args.signal ? { signal: args.signal } : {}),
       body: args.body === undefined ? undefined : JSON.stringify(args.body),
     });
@@ -591,6 +593,12 @@ export function createApiClient(options: ApiClientOptions) {
     changeEmailConnection: (body: RouteBody<"changeEmailConnection">) => call("changeEmailConnection", { body }),
     getEmailSettings: () => call("getEmailSettings"),
     updateEmailSettings: (body: RouteBody<"updateEmailSettings">) => call("updateEmailSettings", { body }),
+
+    // ---- Telegram Surface (M27-2) ----
+    getTelegramSettings: () => call("getTelegramSettings"),
+    changeTelegramConnection: (body: RouteBody<"changeTelegramConnection">) =>
+      call("changeTelegramConnection", { body }),
+    updateTelegramSettings: (body: RouteBody<"updateTelegramSettings">) => call("updateTelegramSettings", { body }),
 
     // ---- Notifications ----
     getNotificationSettings: () => call("getNotificationSettings"),

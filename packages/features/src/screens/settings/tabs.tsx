@@ -48,6 +48,7 @@ import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { NotificationsPage } from "./pages/notifications";
+import { TelegramPageTitle, TelegramRoutePage } from "./pages/telegram";
 import { ProviderBar, ProviderPage } from "./pages/provider";
 import { MakeSkillPage, UploadSkillPage, AddSkillPage, SkillPage, SkillReviewPage, SkillsPage } from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
@@ -289,7 +290,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Notifications",
     description: "What Duck Bot tells you about, and on which device.",
     icon: Bell,
-    pages: [{ reads: ["edit"], narrowTitle: "below", Page: NotificationsPage }],
+    pages: [
+      { reads: ["edit"], narrowTitle: "below", Page: NotificationsPage },
+      { when: { view: "telegram" }, title: TelegramPageTitle, narrowTitle: "below", Page: TelegramRoutePage },
+    ],
     settings: [
       {
         label: "Tell me about",
@@ -300,6 +304,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         words: ["Notifications", "push", "This browser", "This Desktop", "This phone", "Send a test"],
       },
       { label: "Quiet hours", words: ["Notifications", "do not disturb", "night", "sleep", "mute"] },
+      { label: "Telegram", words: ["Chat in other apps", "messaging", "BotFather"], params: { view: "telegram" } },
     ],
   },
   {

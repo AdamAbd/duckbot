@@ -141,6 +141,7 @@ describe("the tab list", () => {
       "show",
       "skill",
       "slot",
+      "view",
     ]);
     for (const tab of settingsTabs(true))
       for (const { label, params } of tab.settings) {

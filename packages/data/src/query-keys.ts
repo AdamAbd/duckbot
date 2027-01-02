@@ -64,6 +64,7 @@ export const queryKeys = {
   thisDevice: ["settings", "this-device"] as const,
   notificationDevices: ["settings", "notification-devices"] as const,
   emailSettings: ["settings", "email"] as const,
+  telegramSettings: ["settings", "telegram"] as const,
   vapidKey: ["notifications", "vapid-key"] as const,
   computers: ["computers"] as const,
   codingRuns: (bot: string) => ["bots", bot, "coding-runs"] as const,

@@ -343,6 +343,20 @@ describe("in a stopped account", () => {
       params: { hookId: token },
     });
     expect(refused.status).toBe(404);
+    const tgToken = crypto.randomUUID();
+    d1.prepare(
+      "INSERT INTO telegram_connections (user_id, hook_id, telegram_bot_id, created_at) VALUES ('user_1', ?, '123456', 1)",
+    ).run(tgToken);
+    const telegram = await import("../routes/api/webhooks.telegram.$hookId");
+    const tgRefused = await handlersOf(telegram.Route)["POST"]!({
+      request: new Request("https://duckbot.example/hook", {
+        method: "POST",
+        headers: { "X-Telegram-Bot-Api-Secret-Token": "valid-secret-token" },
+        body: "{}",
+      }),
+      params: { hookId: tgToken },
+    });
+    expect(tgRefused.status).toBe(404);
     expect(h.objects).toEqual([]);
     d1.exec("UPDATE user SET deletion_started_at = NULL");
     expect(await new EmailStore(binding as never).owner("alex")).not.toBeNull();
@@ -366,6 +380,7 @@ describe("in a stopped account", () => {
     "desktops.pairing.$pairingId.ts": "a Desktop reads the state of its own code",
     "r.$token.ts": "`serveReport` (test above)",
     "webhooks.resend.$hookId.ts": "D1 excludes stopped accounts before UserHub (test above)",
+    "webhooks.telegram.$hookId.ts": "D1 excludes stopped accounts before UserHub (test above)",
     "webhooks.composio.$hookId.ts": "drops the event (test above)",
     "mcp.callback.ts": "shows only the page `Sign-in failed`",
     "mcp.client-metadata.ts": "public document of this server",
