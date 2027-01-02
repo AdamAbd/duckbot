@@ -601,7 +601,11 @@ export const API = {
       args: z.record(z.string(), z.unknown()).optional(),
       stop: z.boolean().optional(),
     }),
-    response: z.object({ waiting: z.boolean().optional(), result: z.string().optional() }),
+    response: z.object({
+      waiting: z.boolean().optional(),
+      approvalId: z.string().optional(),
+      result: z.string().optional(),
+    }),
     summary: "Start, check or stop one Live Call action.",
   }),
   liveToken: route({

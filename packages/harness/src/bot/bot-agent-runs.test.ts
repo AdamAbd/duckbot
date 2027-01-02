@@ -788,6 +788,7 @@ describe("Live Call (#493)", () => {
     await bot.liveAction(action);
     const card = await waitingApproval(bot);
     expect(card.input).toEqual(action.args);
+    expect(await bot.liveAction({ id: action.id })).toMatchObject({ waiting: true, approvalId: card.id });
     await bot.liveAction({ ...action, args: { ...action.args, text: "yes yes yes" } });
     expect(await bot.listApprovals("pending")).toHaveLength(1);
     await expect(

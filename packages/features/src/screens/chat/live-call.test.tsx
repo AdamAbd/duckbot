@@ -23,8 +23,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(expiresAt = Date.now() + 300000) {
+function open(expiresAt = Date.now() + 300000, native = false) {
   const storage = fakeStorage();
+  const release = vi.fn();
+  let interrupt = () => {};
+  const createPeer = vi.fn(() => new RTCPeerConnection());
+  const prepare = vi.fn(async (stop: () => void) => {
+    interrupt = stop;
+    return { createPeer, microphone: mic.getUserMedia, release };
+  });
+  const platform = {
+    ...createBrowserPlatform(),
+    ...(native ? { kind: "mobile" as const, prepareLiveCall: prepare } : {}),
+  };
   const close = vi.fn();
   const channel = {
     onmessage: (_event: MessageEvent) => {},
@@ -72,7 +83,7 @@ function open(expiresAt = Date.now() + 300000) {
   const page = (bot: string) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
-        <PlatformProvider platform={createBrowserPlatform()}>
+        <PlatformProvider platform={platform}>
           <NavigationProvider
             value={{ pathname: "/chat/" + bot, search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}
           >
@@ -95,6 +106,10 @@ function open(expiresAt = Date.now() + 300000) {
   const say = (transcript: string) =>
     emit({ type: "conversation.item.input_audio_transcription.completed", transcript });
   return {
+    createPeer,
+    prepare,
+    release,
+    interrupt: () => interrupt(),
     peer,
     channel,
     liveAction,
@@ -373,4 +388,39 @@ it("reads all parts of a saved call when chat loaded only the last message", asy
   fireEvent.click(screen.getByRole("button", { name: "Read the words" }));
   await screen.findByText(/You: Earlier.*Chief: Last/);
   expect(listMessages).toHaveBeenCalledWith("chief", undefined, "call:" + call.id);
+});
+
+it("asks on Start and saves Android words on audio focus loss", async () => {
+  const { prepare, release, interrupt, say, saveCall } = open(undefined, true);
+  const start = await screen.findByText("Start");
+  expect(prepare).not.toHaveBeenCalled();
+  fireEvent.click(start);
+  await screen.findByText("Listening");
+  expect(prepare).toHaveBeenCalledOnce();
+  act(() => say("Finish this"));
+  act(interrupt);
+  await waitFor(() =>
+    expect(saveCall).toHaveBeenCalledWith("chief", "You: Finish this", expect.objectContaining({ lost: false })),
+  );
+  expect(mic.open()).toBe(0);
+  expect(release).toHaveBeenCalledOnce();
+});
+
+it("opens a fresh native peer with the same audio focus and mute setting", async () => {
+  const { channel, createPeer, prepare, liveToken, change, release } = open(undefined, true);
+  fireEvent.click(await screen.findByText("Start"));
+  await screen.findByText("Listening");
+  fireEvent.click(screen.getByLabelText("Mute"));
+  vi.useFakeTimers();
+  await act(async () => {
+    channel.onclose();
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(createPeer).toHaveBeenCalledTimes(2);
+  expect(liveToken).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("You are muted")).toBeTruthy();
+  expect(mic.open()).toBe(0);
+  change();
+  expect(release).toHaveBeenCalledOnce();
 });

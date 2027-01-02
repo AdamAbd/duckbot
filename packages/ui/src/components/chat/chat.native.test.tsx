@@ -30,6 +30,7 @@ const { ChatPicture } = await import("./chat-picture.native");
 const { FilePreview } = await import("./file-preview.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { MessageList } = await import("./message-list.native");
+const { CallPanel } = await import("./call-panel.native");
 const { ChoiceListCard } = await import("./chat-cards.native");
 const { ApprovalCard } = await import("../trust/approval.native");
 const { DeskCard } = await import("../desk/desk-card.native");
@@ -512,4 +513,41 @@ it.each(["user", "bot"] as const)("shows the %s App logo and name without a brok
   expect(logo.closest('[class*="w-[18px]"]')?.className).not.toContain("foreground/");
   expect(screen.getByText("@Gmail").className).toContain("font-medium");
   expect(screen.getByText("@Gmail").className).not.toMatch(/\bbg-/);
+});
+
+it("keeps the exact Approval on Android Back and requires a separate tap in the small view", () => {
+  const approve = vi.fn();
+  const mute = vi.fn();
+  const end = vi.fn();
+  render(
+    <CallPanel
+      character="chief-of-staff"
+      name="Chief"
+      seconds={134}
+      level={0}
+      state="Needs your Approval"
+      thinking={false}
+      waiting
+      again={false}
+      muted={false}
+      toggleMute={mute}
+      captions={false}
+      caption="Yes"
+      toggleCaptions={vi.fn()}
+      end={end}
+      approval={<button onClick={approve}>Approve send</button>}
+    />,
+  );
+  expect(screen.getByText("Tap Approve or Deny")).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("Needs your Approval · 2:14")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Mute"));
+  expect(mute).toHaveBeenCalledOnce();
+  expect(approve).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Approve send"));
+  expect(approve).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByLabelText("Expand call, Needs your Approval"));
+  fireEvent.click(screen.getByLabelText("End call"));
+  expect(end).toHaveBeenCalledOnce();
 });

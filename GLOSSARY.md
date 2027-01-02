@@ -141,7 +141,7 @@ The global settings dialog with eleven tabs in two groups: `You` (`Account`, `Ge
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
-A voice conversation with one Bot in its chat. A spoken `yes` is never an Approval. Web and Desktop support calls with OpenAI. See [M44](docs/roadmap/phase-3-models.md).
+A voice conversation with one Bot in its chat. A spoken `yes` is never an Approval. Web, Desktop and Android support calls with OpenAI. See [M44](docs/roadmap/phase-3-models.md).
 *Do not use*: Voice mode, voice chat
 
 **Bot Tint**

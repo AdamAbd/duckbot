@@ -53,6 +53,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  NativeModules: {},
   Platform: { OS: "android" },
   Share: { share: vi.fn(), sharedAction: "sharedAction" },
 }));
@@ -250,4 +251,8 @@ it("uses the selected address and keeps Firebase registration on the built-in se
   expect((await own.appInfo()).apiBaseUrl).toBe("https://own.test");
   expect(own.phonePush).toBeUndefined();
   expect(createMobilePlatform().phonePush).toBeDefined();
+});
+
+it("hides Live Call on an APK without WebRTC", () => {
+  expect(createMobilePlatform().prepareLiveCall).toBeUndefined();
 });

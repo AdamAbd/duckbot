@@ -27,6 +27,8 @@ export * from "./components/card/thread-card";
 export * from "./components/card/thread-card.types";
 export * from "./components/catalog/catalog";
 export * from "./components/catalog/catalog.types";
+export * from "./components/chat/call-panel";
+export * from "./components/chat/call-panel.types";
 export * from "./components/chat/chat-cards";
 export * from "./components/chat/chat-cards.types";
 export * from "./components/chat/attachment-tile";

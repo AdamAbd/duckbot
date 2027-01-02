@@ -5322,7 +5322,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  async liveAction(action: LiveAction): Promise<{ waiting?: boolean; result?: string }> {
+  async liveAction(action: LiveAction): Promise<{ waiting?: boolean; approvalId?: string; result?: string }> {
     return rpc(async () => {
       const refused = { result: "Action refused or stopped. Do not retry." };
       if (this.deletion || this.accountStopped) return refused;
@@ -5350,7 +5350,12 @@ export class BotAgent extends Agent<HarnessEnv> {
         return refused;
       }
       if (turn.status === "working") return {};
-      if (turn.status === "waiting") return { waiting: true };
+      if (turn.status === "waiting") {
+        const card = this.approvals()
+          .rowsForRun(turn.runId)
+          .find((row) => row.status === "pending");
+        return { waiting: true, ...(card ? { approvalId: card.id } : {}) };
+      }
       if (turn.status !== "done") return refused;
       const part = this.messageParts(turn.assistantMessageId).find((p) => p.type === "tool-result");
       if (!part || part.outcome !== "ok" || part.state === "error") return refused;

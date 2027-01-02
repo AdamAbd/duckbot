@@ -1,13 +1,14 @@
 diff --git a/dist/esm/realtime/adapter.js b/dist/esm/realtime/adapter.js
 --- a/dist/esm/realtime/adapter.js
 +++ b/dist/esm/realtime/adapter.js
-@@ -87,4 +87,5 @@
+@@ -87,4 +87,6 @@
  		onOpen: () => emit("status_change", { status: "connected" }),
  		onError: (error) => emit("error", { error }),
 +		onClose: () => emit("error", { error: new Error("Realtime channel closed") }),
++		nativeRTC: connectOptions?.nativeRTC,
  		abortSignal: connectOptions?.abortSignal,
  		autoCapture: connectOptions?.autoCapture
-@@ -218,5 +219,5 @@
+@@ -218,5 +220,5 @@
  			case "error": {
  				const error = event.error;
 -				emit("error", { error: new Error(error.message || "Unknown error") });
@@ -17,6 +18,13 @@ diff --git a/dist/esm/realtime/adapter.js b/dist/esm/realtime/adapter.js
 diff --git a/dist/esm/realtime/webrtc-transport.js b/dist/esm/realtime/webrtc-transport.js
 --- a/dist/esm/realtime/webrtc-transport.js
 +++ b/dist/esm/realtime/webrtc-transport.js
+@@ -13,5 +13,5 @@
+ async function createOpenAIWebRTCTransport(options) {
+ 	const { logger, source, abortSignal } = options;
+-	const pc = new RTCPeerConnection();
++	const pc = options.nativeRTC ? options.nativeRTC.createPeer() : new RTCPeerConnection();
+ 	let audioContext = null;
+ 	let inputAnalyser = null;
 @@ -37,4 +37,5 @@
  		if (!isClosedLocally) flushPendingEvents();
  	};
@@ -38,10 +46,52 @@ diff --git a/dist/esm/realtime/webrtc-transport.js b/dist/esm/realtime/webrtc-tr
 +			if (pc.connectionState === "disconnected") disconnectTimer = setTimeout(connectionLost, 10000);
  		};
  		channel.onclose = () => {
-@@ -178,4 +189,6 @@
+@@ -72,5 +83,5 @@
+ 	};
+ 	pc.ontrack = (event) => {
+-		if (event.track.kind === "audio" && event.streams[0]) setupOutputAudioAnalysis(event.streams[0]);
++		if (!options.nativeRTC && event.track.kind === "audio" && event.streams[0]) setupOutputAudioAnalysis(event.streams[0]);
+ 	};
+ 	try {
+@@ -78,5 +89,5 @@
+ 		if (options.autoCapture === false) audioSender = pc.addTransceiver("audio", { direction: "sendrecv" }).sender;
+ 		else {
+-			localStream = await requestMicrophone(abortSignal);
++			localStream = await requestMicrophone(abortSignal, options.nativeRTC);
+ 			for (const track of localStream.getAudioTracks()) pc.addTrack(track, localStream);
+ 		}
+@@ -101,4 +112,5 @@
+ 	if (localStream) startInputMeter(localStream);
+ 	function startInputMeter(stream) {
++		if (options.nativeRTC) return;
+ 		try {
+ 			setupInputAudioAnalysis(stream);
+@@ -112,5 +124,5 @@
+ 	}
+ 	async function attachMicrophone(sender) {
+-		const stream = await requestMicrophone();
++		const stream = await requestMicrophone(undefined, options.nativeRTC);
+ 		if (isClosedLocally) return stopTracks(stream);
+ 		localStream = stream;
+@@ -178,4 +190,6 @@
  	async function close() {
  		isClosedLocally = true;
 +		clearTimeout(disconnectTimer);
 +		pc.onconnectionstatechange = null;
  		if (localStream) {
  			stopTracks(localStream);
+@@ -329,6 +343,6 @@
+ * "Microphone access required" error.
+ */
+-async function requestMicrophone(abortSignal) {
+-	const microphone = navigator.mediaDevices.getUserMedia({ audio: {
++async function requestMicrophone(abortSignal, nativeRTC) {
++	const microphone = nativeRTC ? nativeRTC.microphone() : navigator.mediaDevices.getUserMedia({ audio: {
+ 		echoCancellation: true,
+ 		noiseSuppression: true,
+@@ -350,4 +364,5 @@
+ function stopTracks(stream) {
+ 	for (const track of stream.getTracks()) track.stop();
++	stream.release?.();
+ }
+ export { createOpenAIWebRTCTransport, waitUnlessAborted };

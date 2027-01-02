@@ -1,4 +1,4 @@
 {
   "platforms": ["android"],
-  "android": { "modules": ["app.duckbot.input.DuckInputModule"] }
+  "android": { "modules": ["app.duckbot.input.DuckInputModule", "app.duckbot.input.CallAudioModule"] }
 }

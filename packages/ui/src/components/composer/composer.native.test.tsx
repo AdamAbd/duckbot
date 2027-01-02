@@ -436,3 +436,14 @@ it("keeps space above and below a microphone warning that wraps", () => {
   );
   expect(screen.getByText(text).className).toContain("py-2");
 });
+
+it("offers a Live Call only with a configured empty Composer", () => {
+  const start = vi.fn();
+  const view = render(<Composer />);
+  expect(screen.queryByLabelText("Start a Live Call")).toBeNull();
+  view.rerender(<Composer onCall={start} />);
+  fireEvent.click(screen.getByLabelText("Start a Live Call"));
+  expect(start).toHaveBeenCalledOnce();
+  view.rerender(<Composer key="draft" defaultValue="Hello" onCall={start} />);
+  expect(screen.queryByLabelText("Start a Live Call")).toBeNull();
+});
