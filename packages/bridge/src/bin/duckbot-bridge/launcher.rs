@@ -1,7 +1,9 @@
 //! Single-threaded root launcher. It never parses a Run, prompt, environment or program name.
 use super::{
     accounts::{self, Accounts},
-    sandbox, worker,
+    sandbox,
+    storage::{self, Scratch},
+    worker,
 };
 use std::{
     fs::File,
@@ -71,12 +73,19 @@ impl Launcher {
             libc::umask(mask);
         }
         let listener = bound?;
+        // A downgraded parent cannot reliably signal a root child. Watch the original
+        // process itself, including SIGKILL and PID reuse, through a kernel handle.
+        let owner = unsafe {
+            let fd = libc::syscall(libc::SYS_pidfd_open, parent, 0) as i32;
+            check(fd)?;
+            File::from_raw_fd(fd)
+        };
         unsafe {
             let pid = libc::fork();
             check(pid)?;
             if pid == 0 {
                 // A bound socket reports the credentials of its creator.
-                let _ = serve(listener, parent, ids);
+                let _ = serve(listener, parent, owner, ids);
                 libc::_exit(1);
             }
             Ok(Self(parent))
@@ -89,19 +98,24 @@ impl Launcher {
         if cred.uid != 0 || cred.pid != self.0 {
             return Err(io::Error::other(UNSAFE));
         }
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
         let body = serde_json::to_vec(&grant)?;
         if body.len() > 4096 {
             return Err(io::Error::other(UNSAFE));
         }
         stream.write_all(&(body.len() as u16).to_be_bytes())?;
         stream.write_all(&body)?;
-        let mut ready = [0];
-        stream.read_exact(&mut ready)?;
-        if ready != [1] {
-            return Err(io::Error::other(UNSAFE));
+        stream.set_write_timeout(None)?;
+        // Pairing checks kernel support before the async runtime starts.
+        if grant.is_none() {
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let mut ready = [0; 2];
+            stream.read_exact(&mut ready)?;
+            if ready != [0; 2] {
+                return Err(io::Error::other(UNSAFE));
+            }
+            stream.set_read_timeout(None)?;
         }
-        stream.set_read_timeout(None)?;
         Ok(stream)
     }
 }
@@ -113,9 +127,8 @@ pub struct Grant {
     pub identity: (u64, u64),
 }
 
-fn serve(listener: UnixListener, parent: i32, ids: Accounts) -> io::Result<()> {
+fn serve(listener: UnixListener, parent: i32, owner: File, ids: Accounts) -> io::Result<()> {
     unsafe {
-        check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL))?;
         if libc::getppid() != parent {
             return Ok(());
         }
@@ -139,29 +152,46 @@ fn serve(listener: UnixListener, parent: i32, ids: Accounts) -> io::Result<()> {
         check(fd)?;
         File::from_raw_fd(fd)
     };
-    let mut children: Vec<(i32, UnixStream)> = vec![];
+    storage::recover()?;
+    let mut children: Vec<(i32, UnixStream, Scratch)> = vec![];
     loop {
-        let mut poll = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        unsafe {
-            libc::poll(&mut poll, 1, 50);
+        let mut poll = [
+            libc::pollfd {
+                fd: listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: owner.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let rc = unsafe { libc::poll(poll.as_mut_ptr(), 2, 50) };
+        if rc < 0 && io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return Err(io::Error::last_os_error());
         }
-        children.retain(|(pid, stream)| unsafe {
+        let exiting = poll[1].revents != 0;
+        children.retain(|(pid, stream, _)| unsafe {
             let waited = libc::waitpid(*pid, std::ptr::null_mut(), libc::WNOHANG);
             if waited != 0 {
                 return waited < 0
                     && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted;
             }
             // Closing the Bridge endpoint also stops a worker blocked during startup.
-            if closed(stream.as_raw_fd()) {
+            if exiting || closed(stream.as_raw_fd()) {
                 libc::kill(*pid, libc::SIGKILL);
             }
             true
         });
-        if poll.revents & libc::POLLIN == 0 {
+        if exiting {
+            if children.is_empty() {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+        if poll[0].revents & libc::POLLIN == 0 {
             continue;
         }
         let (stream, _) = listener.accept()?;
@@ -172,6 +202,9 @@ fn serve(listener: UnixListener, parent: i32, ids: Accounts) -> io::Result<()> {
         }
         // This single-threaded launcher has no runtime, key or connection to the relay.
         // Without CLONE_VM, Linux copies the stack. Both supported architectures use flags first.
+        let Ok(scratch) = Scratch::new(ids) else {
+            continue;
+        };
         let pid = unsafe {
             libc::syscall(
                 libc::SYS_clone,
@@ -183,13 +216,16 @@ fn serve(listener: UnixListener, parent: i32, ids: Accounts) -> io::Result<()> {
             ) as i32
         };
         if pid == 0 {
+            drop(owner);
             drop(listener);
             drop(children);
-            let _ = launch(stream, alive, ids);
+            let home = scratch.home();
+            drop(scratch);
+            let _ = launch(stream, alive, ids, &home);
             unsafe { libc::_exit(1) }
         }
         if pid > 0 {
-            children.push((pid, stream));
+            children.push((pid, stream, scratch));
         }
     }
 }
@@ -203,7 +239,7 @@ fn closed(fd: i32) -> bool {
     unsafe { libc::poll(&mut p, 1, 0) != 0 }
 }
 
-fn launch(mut stream: UnixStream, alive: File, ids: Accounts) -> io::Result<()> {
+fn launch(mut stream: UnixStream, alive: File, ids: Accounts, home: &str) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut len = [0; 2];
     stream.read_exact(&mut len)?;
@@ -216,7 +252,7 @@ fn launch(mut stream: UnixStream, alive: File, ids: Accounts) -> io::Result<()> 
     if accounts::check(false)? != Some(ids) {
         return Err(io::Error::other(UNSAFE));
     }
-    sandbox::enter(ids, grant.as_ref())?;
+    sandbox::enter(ids, grant.as_ref(), home)?;
     // Credential changes clear PDEATHSIG. Check the original launcher after restoring it.
     unsafe {
         check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL))?;
@@ -231,6 +267,14 @@ fn launch(mut stream: UnixStream, alive: File, ids: Accounts) -> io::Result<()> 
     }
     drop(alive);
     stream.set_read_timeout(None)?;
-    stream.write_all(&[1])?;
+    // Only the unprivileged worker can report a relative checkout path.
+    if let Some(g) = &grant {
+        if let Err(error) = sandbox::inspect(std::path::Path::new(&g.path)) {
+            let message = error.to_string();
+            stream.write_all(&(message.len() as u16).to_be_bytes())?;
+            return stream.write_all(message.as_bytes());
+        }
+    }
+    stream.write_all(&0u16.to_be_bytes())?;
     worker::run(stream, grant)
 }

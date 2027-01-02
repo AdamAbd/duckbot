@@ -4,6 +4,7 @@ use super::{
     launcher::{check, Grant, UNSAFE},
 };
 use std::{
+    collections::HashMap,
     ffi::CString,
     fs::{self, File},
     io,
@@ -21,6 +22,29 @@ fn refuse() -> io::Error {
 }
 
 fn mount(src: &str, dest: &str, kind: &str, flags: libc::c_ulong) -> io::Result<()> {
+    let options = if kind == "tmpfs" {
+        // Keep all three simultaneous Runs below one fifth of host memory for tmpfs.
+        let kib = fs::read_to_string("/proc/meminfo")?
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("MemTotal:")?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()
+            })
+            .ok_or_else(refuse)?;
+        let mib = (kib / 16384).min(1024);
+        if mib == 0 {
+            return Err(refuse());
+        }
+        Some(CString::new(format!(
+            "size={mib}m,nr_inodes={}",
+            mib * 256
+        ))?)
+    } else {
+        None
+    };
     let (s, d, t) = (CString::new(src)?, CString::new(dest)?, CString::new(kind)?);
     unsafe {
         check(libc::mount(
@@ -28,7 +52,9 @@ fn mount(src: &str, dest: &str, kind: &str, flags: libc::c_ulong) -> io::Result<
             d.as_ptr(),
             t.as_ptr(),
             flags,
-            ptr::null(),
+            options
+                .as_ref()
+                .map_or(ptr::null(), |opt| opt.as_ptr().cast()),
         ))
     }
 }
@@ -60,6 +86,7 @@ pub fn valid(path: &Path) -> bool {
             "/sys",
             "/run",
             "/var/lib/duckbot",
+            super::storage::ROOT,
         ]
         .iter()
         .any(|p| path.starts_with(p))
@@ -89,19 +116,53 @@ fn pin(g: &Grant, ids: Accounts) -> io::Result<File> {
     Ok(dir)
 }
 
-// A pre-existing hard link or local socket could import data or services from another checkout.
-fn inspect(root: &Path) -> io::Result<()> {
+// Count every directory entry without following symlinks. A package store can use
+// hard links inside the checkout. An unaccounted link reaches outside the grant.
+pub fn inspect(root: &Path) -> io::Result<()> {
+    let unsafe_entry = |path: &Path, reason: &str| {
+        let relative = path.strip_prefix(root).unwrap_or(path).to_string_lossy();
+        let name: String = relative
+            .chars()
+            .flat_map(char::escape_debug)
+            .take(145)
+            .collect();
+        io::Error::other(format!("{reason}: {name}"))
+    };
+    let mut links = HashMap::new();
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(dir)? {
-            let e = entry?;
-            let m = e.metadata()?;
+        let entries = fs::read_dir(&dir).map_err(|_| unsafe_entry(&dir, "Cannot read folder"))?;
+        for entry in entries {
+            let e = entry.map_err(|_| unsafe_entry(&dir, "Cannot read entry"))?;
+            let m = e
+                .metadata()
+                .map_err(|_| unsafe_entry(&e.path(), "Cannot check entry"))?;
             if m.is_dir() {
                 dirs.push(e.path());
-            } else if m.nlink() != 1 || !(m.is_file() || m.is_symlink()) {
-                return Err(refuse());
+                continue;
+            }
+            if !(m.is_file() || m.is_symlink()) && m.uid() != unsafe { libc::getuid() } {
+                return Err(unsafe_entry(
+                    &e.path(),
+                    "Special file belongs to another account",
+                ));
+            }
+            if m.nlink() > 1 {
+                let (remaining, _) = links
+                    .entry((m.dev(), m.ino()))
+                    .or_insert_with(|| (m.nlink(), e.path()));
+                *remaining = remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| unsafe_entry(&e.path(), "Link count changed"))?;
             }
         }
+    }
+    if let Some((_, path)) = links
+        .values()
+        .filter(|(n, _)| *n != 0)
+        .min_by_key(|(_, p)| p)
+    {
+        return Err(unsafe_entry(path, "Hard link outside the checkout"));
     }
     Ok(())
 }
@@ -119,7 +180,7 @@ pub fn trusted(path: &Path) -> bool {
             .is_ok_and(|p| p.starts_with("/usr") && secure(&p))
 }
 
-pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
+pub fn enter(ids: Accounts, grant: Option<&Grant>, home: &str) -> io::Result<()> {
     // Never inherit a session keyring from sudo. A kernel without keys has nothing to detach.
     const JOIN_SESSION_KEYRING: libc::c_int = 1;
     let ring = unsafe {
@@ -157,20 +218,51 @@ pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
             std::os::unix::fs::symlink(format!("usr/{name}"), name)?;
         }
     }
-    for name in ["null", "zero", "random", "urandom"] {
+    for name in ["null", "zero", "full", "tty", "random", "urandom"] {
         let file = format!("dev/{name}");
         File::create(&file)?;
         bind(&format!("/{file}"), &file, libc::MS_NOEXEC)?;
     }
     std::os::unix::fs::symlink("/proc/self/fd", "dev/fd")?;
-    for name in ["resolv.conf", "hosts", "ssl/certs/ca-certificates.crt"] {
+    // Copy only public system data. Never expose /etc as a whole.
+    if Path::new("/etc/alternatives").is_dir() {
+        fs::create_dir("etc/alternatives")?;
+        bind(
+            "/etc/alternatives",
+            "etc/alternatives",
+            libc::MS_RDONLY | libc::MS_NODEV | libc::MS_NOEXEC,
+        )?;
+    }
+    for name in [
+        "resolv.conf",
+        "hosts",
+        "ld.so.cache",
+        "localtime",
+        "nsswitch.conf",
+        "ssl/certs/ca-certificates.crt",
+        "ssl/cert.pem",
+        "pki/tls/certs/ca-bundle.crt",
+        "pki/tls/cert.pem",
+        "pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    ] {
         let dest = format!("etc/{name}");
-        if Path::new(&format!("/{dest}")).is_file() {
-            let body = fs::read(format!("/{dest}"))?;
-            fs::create_dir_all(Path::new(&dest).parent().unwrap())?;
-            fs::write(&dest, body)?;
-            fs::set_permissions(dest, fs::Permissions::from_mode(0o644))?;
+        let source = format!("/{dest}");
+        if !Path::new(&source).is_file() {
+            continue;
         }
+        let file = File::open(source)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.uid() != 0 || meta.mode() & 0o026 != 0o004 {
+            continue;
+        }
+        let parent = Path::new(&dest).parent().unwrap();
+        fs::create_dir_all(parent)?;
+        for dir in parent.ancestors().take_while(|d| !d.as_os_str().is_empty()) {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?;
+        }
+        let mut output = File::create(&dest)?;
+        io::copy(&mut &file, &mut output)?;
+        output.set_permissions(fs::Permissions::from_mode(0o644))?;
     }
     fs::write(
         "etc/passwd",
@@ -180,17 +272,9 @@ pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
         ),
     )?;
     fs::set_permissions("etc/passwd", fs::Permissions::from_mode(0o644))?;
-    mount(
-        "proc",
-        "proc",
-        "proc",
-        SAFE | libc::MS_NOEXEC | libc::MS_RDONLY,
-    )?;
-    for dir in ["etc/ssl", "etc/ssl/certs"] {
-        if Path::new(dir).is_dir() {
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o755))?;
-        }
-    }
+    mount("proc", "proc", "proc", SAFE | libc::MS_NOEXEC)?;
+    // Bubblewrap needs an unobstructed procfs for its nested PID namespace.
+    // Kernel controls still require privileges in the initial user namespace.
     if let (Some(g), Some(dir)) = (grant, pinned) {
         let dest = &g.path[1..];
         // All ancestors are new directories. Never create a mount target in a host bind.
@@ -212,9 +296,14 @@ pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
             libc::MS_NODEV,
         )?;
     }
+    fs::create_dir("tmp/home")?;
+    bind(home, "tmp/home", libc::MS_NODEV)?;
     fs::set_permissions("tmp", fs::Permissions::from_mode(0o1777))?;
     unsafe {
-        check(libc::chroot(c".".as_ptr()))?;
+        // Stack the old root on the new mount and detach it through the old cwd.
+        // Unlike chroot, this lets the vendor create a nested user namespace.
+        check(libc::syscall(libc::SYS_pivot_root, c".".as_ptr(), c".".as_ptr()) as i32)?;
+        check(libc::umount2(c".".as_ptr(), libc::MNT_DETACH))?;
         std::env::set_current_dir("/")?;
         check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
         for cap in 0..=63 {
@@ -226,6 +315,14 @@ pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
             }
             check(libc::prctl(libc::PR_CAPBSET_DROP, cap))?;
         }
+        // Linux counts tasks across all processes with the same real UID.
+        check(libc::setrlimit(
+            libc::RLIMIT_NPROC,
+            &libc::rlimit {
+                rlim_cur: 512,
+                rlim_max: 512,
+            },
+        ))?;
         check(libc::setrlimit(
             libc::RLIMIT_CORE,
             &libc::rlimit {
@@ -247,10 +344,8 @@ pub fn enter(ids: Accounts, grant: Option<&Grant>) -> io::Result<()> {
     {
         return Err(refuse());
     }
-    if let Some(g) = grant {
-        inspect(Path::new(&g.path))?;
-    }
-    fs::create_dir("/tmp/home")?;
+    fs::create_dir("/tmp/home/tmp")?;
+    std::env::set_var("TMPDIR", "/tmp/home/tmp");
     std::env::set_var("USER", "duckbot-run");
     std::env::set_var("HOME", "/tmp/home");
     Ok(())

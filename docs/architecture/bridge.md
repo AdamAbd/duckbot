@@ -65,7 +65,7 @@ For full removal, stop the command and run these commands after Unpair.
 Secure the checkouts before you delete the Run account. Linux can reuse the account number.
 
 If setup stops early, the next command can report an incomplete setup.
-Check the system account records and both paths below before removal.
+Check the system account records and the paths below before removal.
 If setup never created the directory, skip Unpair.
 Remove only the accounts and files that you can identify as part of this installation.
 Skip missing items. If you cannot verify ownership, ask the administrator for help.
@@ -75,6 +75,7 @@ After cleanup, run Pairing again.
 sudo userdel duckbot-run
 sudo userdel duckbot-bridge
 sudo rm -r -- /var/lib/duckbot /var/lib/duckbot-accounts
+sudo rmdir -- /var/lib/duckbot-runs
 ```
 
 ### Protected Runs on Linux
@@ -93,8 +94,26 @@ Use Linux 5.9 or later with system programs and libraries under `/usr`.
 Linux must permit private mount, IPC and PID namespaces, bind mounts, procfs and tmpfs.
 The launcher uses `close_range`, `pidfd_open` and a separate session keyring when Linux supports keys.
 The launcher needs permission to drop capabilities and switch accounts.
-The Run uses `no_new_privs`, a read-only system and a private temporary folder.
-The Run shares the network of the server. Protect local network services separately.
+The Run uses `no_new_privs`, read-only system programs and a private temporary folder.
+The launcher watches the Bridge process through a PID file descriptor. It exits when the Bridge exits.
+The Run uses a private tmpfs for its root and files that programs write directly to `/tmp`.
+The limit is one sixteenth of server RAM, up to 1 GiB. Each MiB permits 256 inodes.
+The launcher creates a random folder under `/var/lib/duckbot-runs`. Only root can open this parent folder.
+It mounts a private home folder with mode `0700`, `nodev` and `nosuid`. Caches and `TMPDIR` use this disk.
+The launcher removes the folder after the Run. On restart, it removes abandoned folders and skips locked folders.
+The Bridge requires 512 MiB and 1,024 available inodes on this disk when the filesystem reports inode counts.
+It checks space before each Run and every 100 milliseconds. It stops Runs when free space falls below these limits.
+A fast write can fill the disk between checks. Use a separate volume or a quota for a hard limit.
+Linux counts up to 512 tasks for the Run account. This count includes threads from concurrent Runs.
+The launcher sets no separate limit on total process memory or checkout storage.
+Use service resource controls and filesystem quotas if the server needs these limits.
+Reduce parallel work after a process limit error. Check temporary files and the checkout after a storage error.
+The worker switches to the new root with `pivot_root` and detaches the old root.
+The Coding Agent can create a nested user namespace for its native sandbox.
+Install Bubblewrap and socat for Claude Code on Linux. Keep the native sandbox enabled.
+The Run can reach local network services and abstract Unix sockets on the server.
+Require authentication on these services. For example, do not trust every database connection from `localhost`.
+Use a socket in a private directory for administrator services.
 The Bridge refuses Pairing if it cannot prepare the Run environment.
 Use a separate terminal while Pairing stays online.
 Create a new checkout for Runs. Replace `URL` with the repository address.
@@ -110,7 +129,12 @@ npx duckbot folders list
 Use a new folder for each checkout. Never run the installation command on an existing folder.
 The path must be absolute. The Bridge must have search access to its parent folders.
 The checkout must belong to `duckbot-run`. Keep other files and system services outside the checkout.
-The Bridge rejects hard links, sockets and special files in the checkout.
+Keep all links to each file inside the checkout.
+The Bridge counts hard links by device and inode before each Run.
+The Run account must own each socket, named pipe and device in the checkout.
+The Bridge reports a relative path for an unsafe entry.
+The check can take up to 60 seconds when you add a folder.
+At Run start, the check has 12 seconds within the 15-second relay limit.
 Do not place a second checkout inside an allowed folder.
 Remove a replaced folder from the list before you allow its replacement.
 Select the folder in Settings → Computers. Ask a Bot to work there.

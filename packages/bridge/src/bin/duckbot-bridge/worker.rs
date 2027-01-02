@@ -76,15 +76,38 @@ pub fn run(stream: UnixStream, grant: Option<Grant>) -> io::Result<()> {
         .add(Path::new(&grant.path))
         .map_err(|_| io::Error::other("invalid grant"))?;
     let out = output.clone();
+    let limit = Mutex::new(None);
     let runner = Runner::for_server(
         locator,
         folders,
         Arc::new(move |event| {
-            let (name, payload) = match event {
+            let (name, mut payload) = match event {
                 RunnerOut::Relay { name, payload } => (name, payload),
                 RunnerOut::Usage(snapshot) => (events::USAGE_SNAPSHOT, json!(snapshot)),
                 _ => return,
             };
+            if name == events::SESSION_EVENT && payload["type"] == "stderr" {
+                let text = payload["text"].as_str().unwrap_or_default();
+                let message = if text.contains("ENOSPC") || text.contains("No space left on device")
+                {
+                    Some("The Run reached a storage limit. Check the checkout and temporary files.")
+                } else if text.contains("Resource temporarily unavailable")
+                    && (text.contains("fork") || text.contains("thread"))
+                {
+                    Some("The Run reached a process limit. Reduce parallel work and try again.")
+                } else {
+                    None
+                };
+                if let Some(reason) = message {
+                    *limit.lock().unwrap() = Some(reason);
+                    payload["text"] = json!(reason);
+                }
+            }
+            if name == events::SESSION_DONE && payload["status"] == "failed" {
+                if let Some(reason) = *limit.lock().unwrap() {
+                    payload["summary"] = json!(reason);
+                }
+            }
             let _ = send(&out, Reply::Event(name.into(), payload));
         }),
         &origin,

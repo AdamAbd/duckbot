@@ -35,7 +35,7 @@ pub fn command(action: OsString, args: Vec<OsString>) -> Result<i32, &'static st
     accounts::enter(ids).map_err(|_| OFFLINE)?;
     let mut stream = UnixStream::connect("control").map_err(|_| OFFLINE)?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(Duration::from_secs(65)))
         .map_err(|_| OFFLINE)?;
     stream
         .write_all(&serde_json::to_vec(&(action, path)).map_err(|_| USAGE)?)
@@ -90,11 +90,7 @@ pub async fn serve(
                 .collect::<Vec<_>>()
                 .join("\n")),
             "add" if bridge.status().paired => {
-                let runs = runs.clone();
-                tokio::task::spawn_blocking(move || {
-                    runs.add(&path).map(|_| "Folder allowed.".to_string())
-                })
-                .await?
+                runs.add(&path).await.map(|_| "Folder allowed.".to_string())
             }
             "remove" => runs
                 .remove(&path)

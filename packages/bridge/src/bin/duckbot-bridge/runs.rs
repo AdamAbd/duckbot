@@ -1,7 +1,7 @@
 //! The key owner handles grants and relay frames. No Git or vendor program runs here.
 use super::{
     launcher::{Grant, Launcher, UNSAFE},
-    sandbox,
+    sandbox, storage,
     worker::Reply,
 };
 use duckbot_bridge::{
@@ -22,7 +22,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixStream,
     sync::{mpsc, oneshot},
 };
@@ -90,7 +90,7 @@ impl Runs {
         Ok(())
     }
 
-    pub fn add(&self, path: &str) -> std::result::Result<(), String> {
+    pub async fn add(&self, path: &str) -> std::result::Result<(), String> {
         let p = Path::new(path);
         if !sandbox::valid(p)
             || p.canonicalize()
@@ -110,7 +110,9 @@ impl Runs {
             path: path.into(),
             identity: (m.dev(), m.ino()),
         };
-        self.launcher.connect(Some(&grant)).map_err(|_| UNSAFE)?;
+        self.open(Some(grant.clone()), 60)
+            .await
+            .map_err(|e| e.message)?;
         let bridge = self.bridge();
         bridge
             .folders
@@ -157,16 +159,52 @@ impl Runs {
         })
     }
 
-    async fn open(&self, grant: Option<Grant>) -> io::Result<UnixStream> {
+    async fn open(
+        &self,
+        grant: Option<Grant>,
+        seconds: u64,
+    ) -> std::result::Result<UnixStream, BridgeError> {
         let launcher = self.launcher.clone();
-        let stream =
-            tokio::task::spawn_blocking(move || launcher.connect(grant.as_ref())).await??;
-        stream.set_nonblocking(true)?;
-        UnixStream::from_std(stream)
+        let inspect = grant.is_some();
+        let stream = tokio::task::spawn_blocking(move || launcher.connect(grant.as_ref()))
+            .await
+            .map_err(unsafe_run)?
+            .map_err(unsafe_run)?;
+        stream.set_nonblocking(true).map_err(unsafe_run)?;
+        let mut stream = UnixStream::from_std(stream).map_err(unsafe_run)?;
+        if inspect {
+            // Dropping this future on Stop also closes the launcher's monitor socket.
+            let len =
+                tokio::time::timeout(std::time::Duration::from_secs(seconds), stream.read_u16())
+                    .await
+                    .map_err(|_| {
+                        BridgeError::new(
+                            ErrorCode::Internal,
+                            "The folder is too large to check in time. Choose a smaller checkout.",
+                        )
+                    })?
+                    .map_err(unsafe_run)? as usize;
+            if len > 0 {
+                if len > 1024 {
+                    return Err(unsafe_run(()));
+                }
+                let mut bytes = vec![0; len];
+                stream.read_exact(&mut bytes).await.map_err(unsafe_run)?;
+                return Err(BridgeError::new(
+                    ErrorCode::FolderNotAllowed,
+                    String::from_utf8_lossy(&bytes),
+                ));
+            }
+        }
+        Ok(stream)
     }
 
     async fn session(self: Arc<Self>, payload: Value) -> Result {
         let start = SessionStart::parse(payload.clone())?;
+        let low = || BridgeError::new(ErrorCode::Internal, storage::FULL);
+        if !storage::space() {
+            return Err(low());
+        }
         let (input, mut requests) = mpsc::channel::<Request>(16);
         let (stop, mut stopped) = oneshot::channel();
         let id = start.run_id;
@@ -187,7 +225,16 @@ impl Runs {
             let mut done = None;
             let mut completion = None;
             let work = async {
-                let stream = self.open(Some(grant)).await?.into_std()?;
+                // Leave time for Git and the agent inside the 15-second relay deadline.
+                let stream = match self.open(Some(grant), 12).await {
+                    Ok(stream) => stream.into_std()?,
+                    Err(error) => {
+                        if let Some(reply) = replies.pop_front() {
+                            let _ = reply.send(Err(error));
+                        }
+                        return Ok(());
+                    }
+                };
                 completion = Some(UnixStream::from_std(stream.try_clone()?)?);
                 let stream = UnixStream::from_std(stream)?;
                 let (reader, mut writer) = stream.into_split();
@@ -229,7 +276,21 @@ impl Runs {
                 }
                 Ok::<(), io::Error>(())
             };
-            let cancelled = tokio::select! {biased; _=&mut stopped=>true,_=work=>false};
+            let monitor = async {
+                while storage::space() {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            };
+            let mut full = false;
+            let cancelled = tokio::select! {biased; _=&mut stopped=>true,_=monitor=>{full=true;false},_=work=>false};
+            if full {
+                if let Some(tx) = replies.pop_front() {
+                    let _ = tx.send(Err(low()));
+                }
+                done = Some(
+                    json!({"runId":id,"seq":seq+1,"durationMs":0,"status":"failed","summary":storage::FULL}),
+                );
+            }
             // The launcher holds its endpoint until waitpid confirms namespace teardown.
             // Keep the reservation until then, even if the agent changed its process group.
             if let Some(mut stream) = completion {
@@ -254,7 +315,7 @@ impl Runs {
         match command {
             RelayCommand::AgentsDetect => {
                 expect_empty_object(&payload)?;
-                let stream = self.open(None).await.map_err(unsafe_run)?;
+                let stream = self.open(None, 5).await?;
                 let (reader, mut writer) = stream.into_split();
                 write(&mut writer, json!([self.origin, null]))
                     .await
