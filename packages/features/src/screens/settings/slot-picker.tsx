@@ -7,6 +7,7 @@ import {
   effortOf,
   entryProvider,
   isAdvancedSlot,
+  isSpecialModel,
   modelKey,
   modelType,
   nearestEffort,
@@ -14,6 +15,7 @@ import {
   providerOf,
   sameEffortAs,
   slotEffort,
+  sortProviderModels,
   SPEECH_ONLY_VENDORS,
   supportedEfforts,
   supportsAdvancedModel,
@@ -25,8 +27,8 @@ import {
   type ModelRef,
   type ModelSlot,
   type ModelSlots,
-  type ModelVendor,
   type VendorEntry,
+  type VendorModel,
 } from "@duckbot/domain";
 import {
   Box,
@@ -41,7 +43,7 @@ import {
   ToggleGroupItem,
 } from "@duckbot/ui";
 import { Check, CircleSlash, Plus, SlidersHorizontal, Star } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { chatAgents, slotComputer, type AgentComputer } from "../computer/agent-computers";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel, visibleModels } from "./catalog";
@@ -63,13 +65,14 @@ function pickerModels(
   current: ModelRef | null,
   catalog: ModelCatalog,
   type: "chat" | AdvancedSlot,
-): string[] {
-  const on = visibleModels(v, catalog)
-    .filter((m) => m.type === type && m.enabled)
-    .map((m) => m.id);
-  const used = current && providerOf(current) === entryProvider(v) && !on.includes(current.model) ? current : null;
-  const listed = v.models.find((m) => m.id === used?.model)?.type;
-  return used && modelType(used, catalog, listed) === type ? [used.model, ...on] : on;
+): VendorModel[] {
+  const on = visibleModels(v, catalog).filter((m) => m.type === type && m.enabled);
+  const used =
+    current && providerOf(current) === entryProvider(v) && !on.some((m) => m.id === current.model) ? current : null;
+  const listed = used ? v.models.find((m) => m.id === used.model) : undefined;
+  return used && modelType(used, catalog, listed?.type) === type
+    ? [listed ?? { id: used.model, enabled: false }, ...on]
+    : on;
 }
 
 export interface SlotPickerProps {
@@ -120,17 +123,26 @@ export function SlotPicker({
   const advanced = isAdvancedSlot(slot) ? slot : null;
   const assignment = isAdvancedSlot(slot) ? null : slots[slot];
   const current = advanced ? (slots.advanced?.[advanced]?.model ?? null) : (assignment?.model ?? null);
-  // A saved Model stays in the list, also when its provider is not for a new choice.
-  const offers = (id: ModelVendor) =>
-    advanced ? OFFERED_SLOT_VENDORS[advanced].includes(id) : !SPEECH_ONLY_VENDORS.includes(id);
-  const vendors = allVendors.filter((v) => offers(v.vendor) || (advanced && v.vendor === current?.vendor));
+  const vendors = useMemo(
+    () =>
+      allVendors.filter((v) => {
+        const offered = advanced
+          ? OFFERED_SLOT_VENDORS[advanced].includes(v.vendor)
+          : !SPEECH_ONLY_VENDORS.includes(v.vendor);
+        return offered || (advanced !== null && v.vendor === current?.vendor);
+      }),
+    [allVendors, advanced, current?.vendor],
+  );
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const catalog = useModelCatalog();
   const favorites = useModelFavorites();
   const setFavorite = useSetModelFavorite(showError);
-  const starred = new Set(favorites.data?.map(modelKey));
-  // A star moves no row while the User looks at the list. The next list has the new order.
+  const starred = useMemo(() => new Set(favorites.data?.map(modelKey)), [favorites.data]);
+  // Freeze order inputs while the picker is open so stars, selections, and a late remote catalog never jump rows.
+  const [now] = useState(() => new Date());
+  const [orderCatalog] = useState(() => catalog);
+  const [orderSelected, setOrderSelected] = useState(() => current);
   const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null);
   const onTop = frozen ?? starred;
   const search = (next: string) => {
@@ -209,18 +221,55 @@ export function SlotPicker({
       return old ? { ...saved, [slot]: { ...old, speed } } : saved;
     });
 
-  const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
-    pickerModels(v, current, catalog, advanced ?? "chat")
-      .filter((id) => {
-        if (advanced && !supportsAdvancedModel(advanced, { vendor: v.vendor, model: id })) return false;
-        if (!offers(v.vendor) && id !== current?.model) return false;
-        const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
-        return words.every((word) => text.includes(word));
-      })
-      .map((id) => ({ v, ref: { vendor: v.vendor, model: id } })),
+  const vendorRows = useMemo(
+    () =>
+      vendors.map((v) => {
+        const provider = entryProvider(v);
+        const offered = advanced
+          ? OFFERED_SLOT_VENDORS[advanced].includes(v.vendor)
+          : !SPEECH_ONLY_VENDORS.includes(v.vendor);
+        const selectedModel = orderSelected && providerOf(orderSelected) === provider ? orderSelected.model : null;
+        const sorted = sortProviderModels(v.vendor, pickerModels(v, current, orderCatalog, advanced ?? "chat"), {
+          catalog: orderCatalog,
+          now,
+          selected: selectedModel,
+          favorites: onTop,
+          label: modelLabel,
+        });
+        return {
+          provider,
+          rows: sorted
+            .filter((m) => {
+              const ref: ModelRef = { vendor: v.vendor, model: m.id };
+              if (advanced && !supportsAdvancedModel(advanced, ref)) return false;
+              if (!offered && m.id !== current?.model) return false;
+              return true;
+            })
+            .map((m) => {
+              const ref: ModelRef = { vendor: v.vendor, model: m.id };
+              const key = modelKey(ref);
+              return {
+                v,
+                ref,
+                favorite: onTop.has(key),
+                selected: current !== null && providerOf(current) === provider && current.model === m.id,
+                special: isSpecialModel(ref, orderCatalog),
+                searchText: `${m.id} ${modelLabel(m.id)} ${v.label}`.toLowerCase(),
+              };
+            }),
+        };
+      }),
+    [vendors, current, orderSelected, orderCatalog, onTop, advanced, now],
   );
-  const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
-  const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
+  const rows = (
+    searching || favoritesPane ? vendorRows : vendorRows.filter((entry) => entry.provider === source)
+  ).flatMap((entry) =>
+    entry.rows.filter((row) => {
+      if (searching) return words.every((word) => row.searchText.includes(word));
+      if (favoritesPane) return row.favorite;
+      return !row.special || row.favorite || row.selected;
+    }),
+  );
   const ownNone = advanced !== null && slots.advanced?.[advanced] === null;
   // The Model in use can also be the choice in Settings.
   const inUse = agent ? null : (current ?? (ownNone ? null : defaultModel));
@@ -262,6 +311,7 @@ export function SlotPicker({
       value={searching ? "" : source}
       onValueChange={(next: string) => {
         search("");
+        setOrderSelected(current);
         if (next) setPicked(next);
       }}
       className={phone ? "w-full flex-row flex-wrap" : "flex-col gap-1"}

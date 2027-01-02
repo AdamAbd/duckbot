@@ -667,13 +667,13 @@ describe("BotPanelHost · Models", () => {
       expect(models(picker, NAME).map((r) => r.textContent)).toEqual([
         "DefaultJev 1.16",
         "None",
-        "Jev 1.16",
         "Jev 1.13",
+        "Jev 1.16",
       ]);
       expect(models(picker, NAME)[0]!.getAttribute("aria-checked")).toBe("true");
       expect(picker.getByRole("radiogroup", { name: NAME }).textContent).toContain("DefaultJev 1.16NoneOpenRouter");
       for (const [index, decision] of [
-        [3, jev("1.13")],
+        [2, jev("1.13")],
         [1, null],
         [0, "default"],
       ] as const) {
@@ -708,7 +708,7 @@ describe("BotPanelHost · Models", () => {
       const { api } = openAdvanced();
       const picker = await openPicker(NAME);
       expect(models(picker, NAME)[0]!.textContent).toBe("DefaultJev 1.16");
-      fireEvent.click(models(picker, NAME)[3]!);
+      fireEvent.click(models(picker, NAME)[2]!);
       await waitFor(() =>
         expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, { advanced: { decision: jev("1.13") } }),
       );
@@ -728,7 +728,7 @@ describe("BotPanelHost · Models", () => {
     it("has no `None` when Settings has no Model: `Default` is the same", async () => {
       openAdvanced({ advanced: { decision: jev("1.13") } }, defaults);
       const picker = await openPicker(NAME);
-      expect(models(picker, NAME).map((r) => r.textContent)).toEqual(["DefaultNot set", "Jev 1.16", "Jev 1.13"]);
+      expect(models(picker, NAME).map((r) => r.textContent)).toEqual(["DefaultNot set", "Jev 1.13", "Jev 1.16"]);
     });
 
     it("does not send the Advanced Models when another Model changes", async () => {
@@ -931,8 +931,18 @@ describe("BotPanelHost · Apps", () => {
   describe("an App with accounts through Composio and MCP (#238)", () => {
     const account = { identity: null, connectedAt: "2026-12-29T09:00:00.000Z" };
     const notion = (id: string, name: string, onForBots: boolean) => ({
-      ...{ id, name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] },
-      account: { ...account, id: `acc_${id}`, name, onForBots },
+      id,
+      name: "Notion",
+      app: "notion",
+      status: "connected",
+      signedIn: true,
+      tools: [],
+      account: {
+        ...account,
+        id: `acc_${id}`,
+        name,
+        onForBots,
+      },
     });
     const both = (view = "", settings: object = {}, api: object = {}) => {
       const composio = { ...account, id: "acc_c", name: "Old", status: "connected", onForBots: true };

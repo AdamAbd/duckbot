@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
-import type { ClaudeOptions, CodexOptions, ModelRef } from "./brain";
+import { modelKey, type ClaudeOptions, type CodexOptions, type ModelRef } from "./brain";
 import {
   catalogModelIds,
   claudeCommand,
@@ -10,6 +10,7 @@ import {
   effortForModel,
   effortForNewModel,
   EffortLevels,
+  isSpecialModel,
   MODEL_CATALOG,
   ModelCapabilities,
   ModelCatalogFile,
@@ -21,6 +22,7 @@ import {
   type ModelType,
   nearestEffort,
   sameEffortAs,
+  sortProviderModels,
   supportedEfforts,
   supportsFast,
   withRemoteModels,
@@ -615,5 +617,134 @@ describe("Token limits and release dates", () => {
     // Invalid remote contextWindow is dropped, so snapshot contextWindow stays while valid remote released overrides.
     expect(merged["anthropic/claude-opus-5-6"]?.contextWindow).toBe(1_000_000);
     expect(merged["anthropic/claude-opus-5-6"]?.released).toBe("2026-12-22");
+  });
+});
+
+describe("Special variants and provider Model order (#500)", () => {
+  const CHECKED = new Date("2026-12-29T12:00:00Z");
+
+  it("marks special variants in the catalog and excludes them from suggestions", () => {
+    const special = [
+      ref("openai", "gpt-6-astra-healthcare"),
+      ref("openai", "gpt-6-luna-healthcare"),
+      ref("openai", "gpt-6.1-sol-healthcare"),
+      ref("openai", "gpt-6.1-terra-healthcare"),
+      ref("openai", "gpt-6.2-astra-healthcare"),
+      ref("openai", "gpt-6.2-sol-healthcare"),
+      ref("openai", "gpt-6.3-astra-healthcare"),
+      ref("openai", "gpt-5.6-cyber"),
+      ref("google", "gemini-3.1-pro-preview-customtools"),
+      // Dated snapshot and gateway IDs inherit the flag from the catalog entry.
+      ref("openai", "gpt-6.3-astra-healthcare-2026-12-11"),
+      ref("openrouter", "openai/gpt-6.3-astra-healthcare"),
+    ];
+    for (const r of special) expect(isSpecialModel(r), modelKey(r)).toBe(true);
+
+    const normal = [
+      ref("openai", "gpt-6.3-astra"),
+      ref("openai", "gpt-6-luna"),
+      ref("anthropic", "claude-opus-5-6"),
+      ref("google", "gemini-4-carbon"),
+      ref("openai", "gpt-5.5"),
+    ];
+    for (const r of normal) expect(isSpecialModel(r), modelKey(r)).toBe(false);
+
+    // Special variants are never suggested, even if suggested: true is set.
+    const withRemote = withRemoteModels(
+      ModelCatalogFile.parse({
+        version: 1,
+        models: {
+          "openai/gpt-6.3-astra-healthcare": { effort: { high: "high" }, suggested: true },
+          "openai/gpt-9-medical": { effort: { high: "high" }, suggested: true, special: true },
+          "openai/gpt-9-normal": { effort: { high: "high" }, suggested: true, special: "yes" as unknown as boolean },
+        },
+      }),
+    );
+    expect(isSpecialModel(ref("openai", "gpt-9-medical"), withRemote)).toBe(true);
+    expect(isSpecialModel(ref("openai", "gpt-9-normal"), withRemote)).toBe(false);
+    expect(catalogModelIds("openai", withRemote, "suggested", CHECKED)).toEqual(["gpt-9-normal"]);
+  });
+
+  it("orders favorites, selected, active newest-to-oldest, undated by name, Stops soon, then Stopped", () => {
+    const models = [
+      { id: "gpt-5-mini" }, // Stopped (2026-12-11)
+      { id: "gpt-4o" }, // Stops soon (2027-01-14)
+      { id: "gpt-4.1" }, // Stops soon (2027-01-14, newer release than gpt-4o)
+      { id: "gpt-zeta-undated" }, // Active, no date
+      { id: "gpt-alpha-undated" }, // Active, no date
+      { id: "gpt-5.4" }, // Active, 2026-03-05
+      { id: "gpt-6.3-astra" }, // Active, 2026-12-11
+      { id: "gpt-5.5" }, // Active, 2026-04-23
+      { id: "gpt-5.1" }, // Stops on 2027-04-01 (> 90 days from 2026-12-29 -> still active!)
+    ];
+    const sorted = sortProviderModels("openai", models, {
+      catalog: MODEL_CATALOG,
+      now: CHECKED,
+      selected: "gpt-5-mini",
+      favorites: new Set([modelKey(ref("openai", "gpt-4o"))]),
+    });
+    expect(sorted.map((m) => m.id)).toEqual([
+      "gpt-4o", // favorite (keeps top place even though Stops soon)
+      "gpt-5-mini", // selected (keeps top place even though Stopped)
+      "gpt-6.3-astra", // active 2026-12-11
+      "gpt-5.5", // active 2026-04-23
+      "gpt-5.4", // active 2026-03-05
+      "gpt-5.1", // active 2025-11-13 (stop date > 90 days away)
+      "gpt-alpha-undated", // active undated, alphabetical
+      "gpt-zeta-undated", // active undated, alphabetical
+      "gpt-4.1", // Stops soon (2027-01-14)
+    ]);
+  });
+
+  it("places Stops soon before Stopped and never depends on server input order", () => {
+    const models = [
+      { id: "gpt-5" }, // Stopped 2026-12-11, released 2025-08-07
+      { id: "o1" }, // Stopped 2026-10-23, released 2024-12-05
+      { id: "gpt-4o" }, // Stops soon 2027-01-14, released 2024-05-13
+      { id: "gpt-4.1" }, // Stops soon 2027-01-14, released 2025-04-14
+      { id: "gpt-4.1-mini" }, // Stops soon 2027-01-14, released 2025-04-14 (equal date with gpt-4.1)
+    ];
+    const forward = sortProviderModels("openai", models, { now: CHECKED }).map((m) => m.id);
+    const reversed = sortProviderModels("openai", [...models].reverse(), { now: CHECKED }).map((m) => m.id);
+    const expected = ["gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-5", "o1"];
+    expect(forward).toEqual(expected);
+    expect(reversed).toEqual(expected);
+  });
+
+  it("breaks equal release dates deterministically by display name then ID", () => {
+    // Anthropic claude-opus-5-6 and claude-sonnet-5-6 share 2026-12-21.
+    const a = [{ id: "claude-sonnet-5-6" }, { id: "claude-opus-5-6" }];
+    const b = [{ id: "claude-opus-5-6" }, { id: "claude-sonnet-5-6" }];
+    const label = (id: string) => (id === "claude-opus-5-6" ? "Opus 5.6" : "Sonnet 5.6");
+    expect(sortProviderModels("anthropic", a, { now: CHECKED, label }).map((m) => m.id)).toEqual([
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+    ]);
+    expect(sortProviderModels("anthropic", b, { now: CHECKED, label }).map((m) => m.id)).toEqual([
+      "claude-opus-5-6",
+      "claude-sonnet-5-6",
+    ]);
+  });
+
+  it("uses live-list release dates for OpenRouter and Vercel AI Gateway, and sorts by name when dates are absent", () => {
+    const live = [
+      { id: "acme/old-model", released: "2025-01-10" },
+      { id: "acme/new-model", released: "2026-11-20" },
+      { id: "acme/undated-b" },
+      { id: "acme/undated-a" },
+    ];
+    expect(sortProviderModels("openrouter", live, { now: CHECKED }).map((m) => m.id)).toEqual([
+      "acme/new-model",
+      "acme/old-model",
+      "acme/undated-a",
+      "acme/undated-b",
+    ]);
+    // Older server without dates: sorts cleanly by name.
+    const noDates = [{ id: "acme/zeta" }, { id: "acme/alpha" }, { id: "acme/mid" }];
+    expect(sortProviderModels("vercel-ai-gateway", noDates, { now: CHECKED }).map((m) => m.id)).toEqual([
+      "acme/alpha",
+      "acme/mid",
+      "acme/zeta",
+    ]);
   });
 });

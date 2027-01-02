@@ -1073,3 +1073,194 @@ describe("Advanced (#209)", () => {
     expect(screen.queryByRole("switch", { name: "Jev 1.16" })).toBeNull();
   });
 });
+
+describe("Provider Model release-date order (#500)", () => {
+  const names = (dialog: HTMLElement, group = "Main model") =>
+    within(within(dialog).getByRole("radiogroup", { name: group }))
+      .getAllByRole("radio")
+      .map((r) => r.textContent);
+
+  it("orders favorites, selected, active newest-to-oldest, undated by name, Stops soon, then Stopped", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const mixed = vendor({
+      vendor: "openai",
+      label: "OpenAI",
+      models: [
+        { id: "gpt-5-mini", enabled: true }, // Stopped (2026-12-11)
+        { id: "gpt-4o", enabled: true }, // Stops soon (2027-01-14)
+        { id: "gpt-4.1", enabled: true }, // Stops soon (2027-01-14)
+        { id: "gpt-zeta", enabled: true }, // Undated
+        { id: "gpt-alpha", enabled: true }, // Undated
+        { id: "gpt-5.4", enabled: true }, // 2026-03-05
+        { id: "gpt-6.3-astra", enabled: true }, // 2026-12-11
+        { id: "gpt-5.5", enabled: true }, // 2026-04-23
+      ],
+    });
+    const { setModelSlots, setModelFavorite } = open("&slot=main", {
+      vendors: [mixed],
+      slots: { ...SLOTS, main: { model: { vendor: "openai", model: "gpt-5-mini" }, effort: "high" } },
+      favorites: [{ vendor: "openai", model: "gpt-4o" }],
+    });
+    const dialog = await picker("Main model");
+    await within(dialog).findByRole("button", { name: "Remove OpenAI gpt-4o from favorites" });
+    expect(names(dialog)).toEqual([
+      "gpt-4oStops soon",
+      "GPT-5 miniStopped",
+      "gpt-6.3-astra",
+      "GPT-5.5",
+      "gpt-5.4",
+      "gpt-alpha",
+      "gpt-zeta",
+      "gpt-4.1Stops soon",
+    ]);
+    expect(setModelSlots).not.toHaveBeenCalled();
+    expect(setModelFavorite).not.toHaveBeenCalled();
+  });
+
+  it("groups Search and Favorites by provider first, then uses the same order", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const openai = vendor({
+      vendor: "openai",
+      label: "OpenAI",
+      models: [
+        { id: "gpt-5.4", enabled: true },
+        { id: "gpt-6.3-astra", enabled: true },
+      ],
+    });
+    const anthropic = vendor({
+      vendor: "anthropic",
+      label: "Anthropic",
+      models: [
+        { id: "claude-sonnet-5-5", enabled: true },
+        { id: "claude-opus-5-6", enabled: true },
+      ],
+    });
+    open("&slot=main", {
+      vendors: [openai, anthropic],
+      slots: { ...SLOTS, main: { model: { vendor: "openai", model: "gpt-5.4" }, effort: "high" } },
+      favorites: [
+        { vendor: "anthropic", model: "claude-sonnet-5-5" },
+        { vendor: "openai", model: "gpt-6.3-astra" },
+      ],
+    });
+    const dialog = await picker("Main model");
+    await within(dialog).findByRole("button", { name: "Remove OpenAI gpt-6.3-astra from favorites" });
+    // Search matches both providers ("5"): OpenAI models stay together before Anthropic models.
+    const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+    fireEvent.change(search, { target: { value: "5" } });
+    expect(names(dialog)).toEqual(["gpt-5.4", "Sonnet 5.5", "Opus 5.6"]);
+    // Favorites also keep OpenAI before Anthropic.
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Favorites" }));
+    expect(names(dialog)).toEqual(["gpt-6.3-astra", "Sonnet 5.5"]);
+  });
+
+  it("hides special variants from the unsearched provider list, but search finds them", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const openai = vendor({
+      vendor: "openai",
+      label: "OpenAI",
+      models: [
+        { id: "gpt-6.3-astra-healthcare", enabled: true },
+        { id: "gpt-6.3-astra", enabled: true },
+        { id: "gpt-5.5", enabled: true },
+      ],
+    });
+    open("&slot=main", {
+      vendors: [openai],
+      slots: { ...SLOTS, main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" } },
+    });
+    const dialog = await picker("Main model");
+    expect(names(dialog)).toEqual(["GPT-5.5", "gpt-6.3-astra"]);
+    const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+    fireEvent.change(search, { target: { value: "healthcare" } });
+    expect(names(dialog)).toEqual(["gpt-6.3-astra-healthcare"]);
+  });
+
+  it("does not jump when the remote catalog arrives or when a Model is selected while open", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    let resolveCatalog!: (catalog: Record<string, { effort: null; released?: string }>) => void;
+    const getModelCatalog = () =>
+      new Promise<Record<string, { effort: null; released?: string }>>((resolve) => {
+        resolveCatalog = resolve;
+      });
+    const openai = vendor({
+      vendor: "openai",
+      label: "OpenAI",
+      models: [
+        { id: "gpt-5.4", enabled: true },
+        { id: "gpt-5.5", enabled: true },
+        { id: "gpt-6.3-astra", enabled: true },
+      ],
+    });
+    open("&slot=main", {
+      vendors: [openai],
+      slots: { ...SLOTS, main: { model: { vendor: "openai", model: "gpt-6.3-astra" }, effort: "high" } },
+      getModelCatalog,
+    });
+    const dialog = await picker("Main model");
+    const before = names(dialog);
+    expect(before).toEqual(["gpt-6.3-astra", "GPT-5.5", "gpt-5.4"]);
+    // Remote catalog arrives with a newer date for gpt-5.4: list does not jump while open.
+    resolveCatalog({ "openai/gpt-5.4": { effort: null, released: "2026-12-28" } });
+    await waitFor(() => expect(within(dialog).getByText("No effort")).toBeTruthy());
+    expect(names(dialog)).toEqual(before);
+    // Selecting gpt-5.4 highlights it without jumping it to the top while open.
+    fireEvent.click(within(dialog).getByRole("radio", { name: /gpt-5\.4/ }));
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getByRole("radio", { name: /gpt-5\.4/ })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(names(dialog)).toEqual(before);
+  });
+
+  it("uses live-list release dates for OpenRouter and keeps keyboard movement in sorted order", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const openrouter = vendor({
+      vendor: "openrouter",
+      label: "OpenRouter",
+      models: [
+        { id: "acme/older", enabled: true, released: "2025-05-01" },
+        { id: "acme/newest", enabled: true, released: "2026-12-20" },
+        { id: "acme/undated", enabled: true },
+      ],
+    });
+    open("&slot=main", {
+      vendors: [openrouter],
+      slots: { ...SLOTS, main: { model: { vendor: "openrouter", model: "acme/newest" }, effort: "high" } },
+    });
+    const dialog = await picker("Main model");
+    expect(names(dialog)).toEqual(["newest", "older", "undated"]);
+    const group = within(dialog).getByRole("radiogroup", { name: "Main model" });
+    const radios = within(group).getAllByRole("radio");
+    radios[0]!.focus();
+    fireEvent.keyDown(radios[0]!, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(radios[1]));
+    fireEvent.keyDown(radios[1]!, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(radios[2]));
+    expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("uses the same order on mobile", async () => {
+    width.phone = true;
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const openai = vendor({
+      vendor: "openai",
+      label: "OpenAI",
+      models: [
+        { id: "gpt-5.4", enabled: true },
+        { id: "gpt-6.3-astra", enabled: true },
+        { id: "gpt-5.5", enabled: true },
+      ],
+    });
+    open("&slot=main", {
+      vendors: [openai],
+      slots: { ...SLOTS, main: { model: { vendor: "openai", model: "gpt-5.4" }, effort: "high" } },
+    });
+    const drawer = await picker("Main model");
+    expect(names(drawer)).toEqual(["gpt-5.4", "gpt-6.3-astra", "GPT-5.5"]);
+  });
+});
