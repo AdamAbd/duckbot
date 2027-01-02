@@ -778,6 +778,29 @@ const GATEWAY_ENV = {
   AI_GATEWAY_TOKEN: "sample-gateway-token-0265",
 };
 
+describe("Live Call (#493)", () => {
+  it("keeps speaker lines together in separate chat messages", async () => {
+    const bot = setup().boot();
+    const first = "You: " + "word ".repeat(5000).trim();
+    const last = "Chief: " + "more ".repeat(2500).trim();
+    await bot.saveCall(first + "\n\n" + last);
+    expect((await bot.listMessages()).map(messageText)).toEqual(["Live Call\n\n" + first, "Live Call\n\n" + last]);
+  });
+
+  it("redacts before splitting a single long speaker line and keeps its label", async () => {
+    const t = setup();
+    Object.assign(t.hub, { secretValuesForRedaction: async () => ["private phrase"] });
+    const bot = t.boot();
+    const first = "word ".repeat(6396);
+    await bot.saveCall("You: " + first + "private phrase " + "last ".repeat(20).trim());
+    const messages = (await bot.listMessages()).map(messageText);
+    expect(messages).toHaveLength(2);
+    const prefix = "Live Call\n\nYou: ";
+    expect(messages.every((m) => m.startsWith(prefix) && m.length <= 32000)).toBe(true);
+    expect(messages.map((m) => m.slice(prefix.length)).join(" ")).toBe(first + "[secret] " + "last ".repeat(20).trim());
+  });
+});
+
 describe("Speak to type (#213)", () => {
   const KEY = "sample-openai-key-0001";
   const WORDS = "Move the meeting to Friday";
@@ -803,6 +826,26 @@ describe("Speak to type (#213)", () => {
       (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
     return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
   }
+  it("refuses expired credentials and a vendor that echoes the BYOK Key (#493)", async () => {
+    const { bot } = start(() => Response.json({ value: "ek_" + KEY, expires_at: Math.floor(Date.now() / 1000) + 300 }));
+    await bot.setBrain({ advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime-2.1" } } } });
+    await expect(bot.liveToken()).rejects.toThrow("The Realtime Model did not answer.");
+    vi.stubGlobal("fetch", async () => Response.json({ value: "ek_expired", expires_at: 1 }));
+    await expect(bot.liveToken()).rejects.toThrow("The Realtime Model did not answer.");
+    expect(logs()).not.toMatch(/ek_expired|sample-openai-key-0001/);
+  });
+  it("mints only a short-lived Live Call credential with the Bot's Model (#493)", async () => {
+    const expires = Math.floor(Date.now() / 1000) + 300;
+    const { bot, requests } = start((init) => {
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer " + KEY);
+      expect(JSON.parse(String(init.body))).toMatchObject({ session: { model: "gpt-realtime-2.1", type: "realtime" } });
+      return Response.json({ value: "ek_fake", expires_at: expires, extra: KEY });
+    });
+    await bot.setBrain({ advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime-2.1" } } } });
+    expect(await bot.liveToken()).toEqual({ token: "ek_fake", expiresAt: expires * 1000, model: "gpt-realtime-2.1" });
+    expect(requests.map((r) => r.url)).toEqual(["https://api.openai.com/v1/realtime/client_secrets"]);
+    expect(logs()).not.toContain("ek_fake");
+  });
   const words = () =>
     Response.json({
       text: ` ${WORDS} `,

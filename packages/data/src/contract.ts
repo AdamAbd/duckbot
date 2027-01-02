@@ -5,6 +5,7 @@ import {
   PictureOptions,
   PictureView,
   SpeechVoice,
+  MAX_CALL_CHARS,
   Transcription,
   UploadChatFile,
   AutoPairResponse,
@@ -574,6 +575,20 @@ export const API = {
     body: ChatFile.pick({ id: true }),
     response: z.object({ ok: z.literal(true) }),
     summary: "Remove a file from a draft.",
+  }),
+  liveToken: route({
+    method: "POST",
+    path: "/api/bots/:bot/live",
+    body: undefined,
+    response: z.object({ token: z.string().min(1), expiresAt: z.number(), model: z.string() }),
+    summary: "A short-lived credential for one Live Call.",
+  }),
+  saveCall: route({
+    method: "PUT",
+    path: "/api/bots/:bot/live",
+    body: z.object({ words: z.string().trim().min(1).max(MAX_CALL_CHARS) }),
+    response: z.object({ id: z.string() }),
+    summary: "Save the words of a completed Live Call in chat.",
   }),
   transcribe: route({
     method: "POST",

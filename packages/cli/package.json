@@ -1,0 +1,11 @@
+{
+  "name": "duckbot",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "duckbot": "duckbot.cjs"
+  },
+  "files": [
+    "duckbot.cjs"
+  ]
+}

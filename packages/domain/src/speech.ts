@@ -21,6 +21,8 @@ const ALL_OPENAI = [...TTS_1, "ballad", "cedar", "marin", "verse"].sort();
  * Checked on 29 December 2026 against https://developers.openai.com/api/docs/guides/text-to-speech
  */
 export function fixedVoices(ref: ModelRef): SpeechVoice[] | null {
+  if (supportsAdvancedModel("realtime", ref))
+    return "alloy ash ballad cedar coral echo marin sage shimmer verse".split(" ").map(voice);
   if (ref.vendor === "elevenlabs") return null;
   if (!supportsAdvancedModel("speech", ref)) return [];
   if (ref.vendor === "workers-ai") return AURA_SPEAKERS.map(voice);

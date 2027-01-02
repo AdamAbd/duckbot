@@ -43,7 +43,7 @@ pub fn restrict(csp: &mut tauri::utils::config::Csp, origin: &str) {
     let Csp::DirectiveMap(map) = csp else { panic!("Expected a CSP directive map") };
     let origin = checked_origin(origin).expect("invalid server");
     let socket = origin.replacen("http", "ws", 1);
-    map.insert("connect-src".into(), CspDirectiveSources::Inline(format!("'self' ipc: http://ipc.localhost {origin} {socket}")));
+    map.insert("connect-src".into(), CspDirectiveSources::Inline(format!("'self' ipc: http://ipc.localhost https://api.openai.com/v1/realtime/calls {origin} {socket}")));
     map.insert("img-src".into(), CspDirectiveSources::Inline(format!("'self' data: blob: {origin}")));
 }
 

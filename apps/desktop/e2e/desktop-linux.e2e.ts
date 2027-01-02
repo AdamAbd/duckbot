@@ -1,3 +1,4 @@
+import { liveCall, prepareLiveCall } from "../../web/e2e/live-call";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createApiClient } from "@duckbot/data";
@@ -82,7 +83,7 @@ async function until<T>(fn: () => Promise<T | undefined | false>): Promise<T> {
   throw new Error("Timed out");
 }
 
-async function createAuthedApiClient(webUrl: string) {
+async function createAuthedApiClient(webUrl: string, callEmail?: string) {
   let token: string | null = null;
   const api = createApiClient({
     baseUrl: webUrl,
@@ -108,7 +109,8 @@ async function createAuthedApiClient(webUrl: string) {
       }
     },
   });
-  await api.signInEmail({ email, password });
+  if (callEmail) await prepareLiveCall(api, callEmail, password, CANARY);
+  else await api.signInEmail({ email, password });
   return api;
 }
 
@@ -393,4 +395,18 @@ describe("Linux Desktop SPA E2E", () => {
     expect(browser.js<number>(inQuiet)).toBe(0);
     await api.updateNotificationSettings({ quietHours: { enabled: false } });
   });
+  it("starts a Live Call and saves its words", async () => {
+    const callEmail = "call-" + email;
+    const api = await createAuthedApiClient(servers.webUrl, callEmail);
+    // A hash change keeps the previous Desktop session. Start a fresh page for this User.
+    browser.open("about:blank");
+    await liveCall(browser, api, desktopUrl + "/#/chat/chief-of-staff", "desktop", () => {
+      browser.open(desktopUrl + "/#/sign-in");
+      browser.waitText("Sign in to Duck Bot", 60000);
+      browser.fill("input[type=email]", callEmail);
+      browser.fill("input[type=password]", password);
+      browser.clickButton("Sign in");
+      browser.waitFor('location.hash.startsWith("#/chat/")', 60000);
+    });
+  }, 420000);
 });

@@ -64,6 +64,7 @@ import {
   KeyRound,
   ListChecks,
   MessageSquare,
+  AudioLines,
   Mic,
   RefreshCw,
   TriangleAlert,
@@ -91,6 +92,7 @@ const GROUPS: Record<VisibleModelType, { label: string; icon: LucideIcon }> = {
   chat: { label: "Chat", icon: MessageSquare },
   image: { label: "Image", icon: Image },
   speech: { label: "Speech", icon: Volume2 },
+  realtime: { label: "Realtime", icon: AudioLines },
   transcription: { label: "Transcription", icon: Mic },
   decision: { label: "Decision", icon: ListChecks },
 };
@@ -315,7 +317,7 @@ export function ProviderPage({
     !custom &&
     query.length > 1 &&
     valid &&
-    isVisibleModelType(addType) &&
+    isVisibleModelType(addType, { vendor: entry.vendor, model: candidate }) &&
     !catalog.some((m) => canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase());
 
   // Harmless toggle: optimistic, rolled back on error.
@@ -333,7 +335,7 @@ export function ProviderPage({
   const capabilities = [
     types.has("chat") && "chat",
     types.has("image") && "image",
-    (types.has("speech") || types.has("transcription")) && "voice",
+    (types.has("realtime") || types.has("speech") || types.has("transcription")) && "voice",
     types.has("decision") && "decision",
   ].filter((label): label is string => Boolean(label));
   // The mobile search and filtered views start at Models (M49 and M50).

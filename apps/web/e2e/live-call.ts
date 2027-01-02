@@ -1,0 +1,156 @@
+import { ECHO_MODEL_ID, MODEL_KEY_BINDINGS } from "@duckbot/domain";
+import { mkdirSync } from "node:fs";
+import type { ApiClient } from "@duckbot/data";
+import { expect } from "vite-plus/test";
+import type { Browser } from "./f1-browser";
+
+export async function prepareLiveCall(api: ApiClient, email: string, password: string, key: string) {
+  await api.signUpEmail({ name: "Alex Adams", email, password });
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" } as const;
+  await api.setModelSlots({ main: echo, background: echo, backup: null });
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    value: key,
+  });
+  await api.applyOnboarding({ action: "skip" });
+}
+
+/** Both Surfaces run the installed WebRTC adapter. Only the peer and vendor endpoints are fake. */
+export async function liveCall(
+  b: Browser,
+  api: ApiClient,
+  chat: string,
+  surface: "web" | "desktop",
+  signIn?: () => void,
+) {
+  const model = { vendor: "openai", model: "gpt-realtime-2.1" } as const;
+  await api.updateVendor("openai", {
+    models: [
+      { id: model.model, enabled: true },
+      { id: "gpt-5-mini", enabled: true },
+    ],
+  });
+  await api.setModelSlots({ ...(await api.getModelSlots()), advanced: { realtime: { model, voice: "marin" } } });
+  signIn?.();
+  const visit = (query = "") => {
+    if (surface === "desktop") b.js("location.hash=" + JSON.stringify(chat.split("#")[1] + query));
+    else b.open(chat + query);
+  };
+  const dir = process.env["CALL_SHOTS"];
+  const shot = (state: string, focus?: string) => {
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    for (const width of [1440, 390]) {
+      b.resize(width, width === 1440 ? 900 : 844);
+      for (const theme of ["light", "dark"] as const) {
+        b.colorScheme(theme);
+        b.waitFor(`document.documentElement.classList.contains("dark")===${theme === "dark"}`);
+        b.js("new Promise(resolve=>setTimeout(()=>resolve(true),320))");
+        if (focus)
+          b.js(
+            `[...document.querySelectorAll("button,span")].find(e=>__visible(e)&&e.textContent.trim()===${JSON.stringify(focus)})?.scrollIntoView({block:"center"})??true`,
+          );
+        b.screenshot(`${dir}/${surface}-${width}-${theme}-${state}.png`);
+      }
+    }
+    b.resize(1440, 900);
+    b.colorScheme("light");
+  };
+  if (dir) {
+    for (const [query, state, wait] of [
+      ["?settings=models&show=advanced&slot=realtime", "G43", "Marin"],
+      ["?panel=profile&view=models", "J22", "Realtime model"],
+      ["?settings=models&provider=openai", "provider", "Realtime"],
+    ] as const) {
+      visit(query);
+      b.waitText(wait, 60000);
+      shot(state, wait);
+    }
+  }
+  visit();
+  const wave = "document.querySelector('button[aria-label=\"Start a Live Call\"]')";
+  b.waitFor("!!" + wave, 60000);
+  shot("B56");
+  b.js(`(()=>{
+    const original=window.fetch.bind(window);
+    window.fetch=async(input,init)=>{
+      const url=String(input);
+      if(url.endsWith("/live")&&init?.method==="POST"){
+        if(${surface === "web"}){
+          const response=await original(input,init);
+          window.liveFields=Object.keys(await response.clone().json()).sort();
+          return response;
+        }
+        return Response.json({model:"gpt-realtime-2.1",token:"ek_fake",expiresAt:Date.now()+300000});
+      }
+      if(url.startsWith("https://api.openai.com/")){
+        if(new Headers(init.headers).get("authorization")!=="Bearer ek_fake") throw Error("Unexpected credential");
+        return new Response("answer");
+      }
+      return original(input,init);
+    };
+    window.RTCPeerConnection=class {
+      iceGatheringState="complete";
+      createDataChannel(){return window.channel={close(){},readyState:"open",send(s){window.sent=JSON.parse(s)}}}
+      addTrack(track){window.track=track}
+      async createOffer(){return {sdp:"offer"}}
+      async setLocalDescription(){}
+      async setRemoteDescription(){window.join=()=>window.channel.onopen()}
+      close(){window.closedPeer=true}
+    };
+    navigator.mediaDevices.getUserMedia=async()=>{const track={enabled:true,stop(){this.stopped=true}};return {getTracks:()=>[track],getAudioTracks:()=>[track]}};
+    return true;
+  })()`);
+  b.clickButton("Start a Live Call");
+  b.waitText("OpenAI gets the sound");
+  shot("B57");
+  b.clickButton("Not now");
+  b.clickButton("Start a Live Call");
+  b.clickButton("Start");
+  // The fake vendor runs in this process. A synchronous browser wait blocks its HTTP response.
+  await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
+  if (surface === "web") expect(b.js("window.liveFields")).toEqual(["expiresAt", "model", "token"]);
+  shot("B57B");
+  b.js("window.join()??true");
+  b.waitText("Listening");
+  expect(b.js("JSON.stringify(window.sent)")).toContain("marin");
+  shot("B58");
+  const emit = (type: string, data: object = {}) =>
+    b.js(`window.channel.onmessage({data:JSON.stringify(${JSON.stringify({ type, ...data })})})??true`);
+  emit("conversation.item.input_audio_transcription.completed", { transcript: "Name a flower." });
+  emit("response.created");
+  b.waitText("Thinking…");
+  shot("B59");
+  emit("response.output_item.added", { item: { type: "message", id: "reply" } });
+  emit("response.output_audio.delta");
+  b.waitText("Speaking");
+  shot("B60");
+  emit("response.done", {
+    response: { output: [{ type: "message", content: [{ type: "output_audio", transcript: "A daffodil." }] }] },
+  });
+  b.clickButton("Mute");
+  b.waitText("You are muted");
+  expect(b.js("window.track.enabled")).toBe(false);
+  shot("B61");
+  b.clickButton("End call");
+  b.waitFor("window.closedPeer && window.track.stopped");
+  b.waitText("A daffodil.");
+  b.js("Object.assign(window,{join:null,closedPeer:false})===window");
+  b.clickButton("Start a Live Call");
+  await expect.poll(() => b.js<boolean>("!!window.join"), { timeout: 30000, interval: 350 }).toBe(true);
+  b.js("window.join()??true");
+  b.waitText("Listening");
+  emit("error", { error: { type: "invalid_request_error", message: "Invalid event" } });
+  emit("conversation.item.input_audio_transcription.completed", { transcript: "The last words." });
+  b.js("window.channel.onclose()??true");
+  b.waitFor("window.closedPeer && window.track.stopped");
+  b.waitText("The call ended.");
+  b.waitText("The last words.");
+  visit();
+  b.waitText("Name a flower.", 60000);
+  b.waitText("A daffodil.");
+  b.waitText("The last words.");
+}

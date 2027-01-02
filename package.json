@@ -114,6 +114,9 @@
     "node": "^26.12.0"
   },
   "packageManager": "bun@1.5.0",
+  "patchedDependencies": {
+    "@tanstack/ai-openai@1.5.0": "patches/openai-realtime-transport-1.5.0.patch"
+  },
   "trustedDependencies": [
     "esbuild",
     "workerd"

@@ -143,7 +143,7 @@ export type CodexOptions = z.infer<typeof CodexOptions>;
  * Optional Models for one type of work (M37). The name of a slot is also the `ModelType` of its Models. A slot
  * comes here only when its function ships, because Settings shows each slot of this list.
  */
-export const AdvancedSlot = z.enum(["decision", "image", "speech", "transcription"]);
+export const AdvancedSlot = z.enum(["decision", "image", "speech", "transcription", "realtime"]);
 export type AdvancedSlot = z.infer<typeof AdvancedSlot>;
 
 export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
@@ -151,6 +151,7 @@ export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
   image: "Image Model",
   speech: "Speech Model",
   transcription: "Transcription Model",
+  realtime: "Realtime Model",
 };
 
 /**
@@ -164,6 +165,7 @@ export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]>
   decision: ["openrouter"],
   image: ["openai", "google", "openrouter", "workers-ai", "vercel-ai-gateway"],
   speech: ["openai", "elevenlabs", "workers-ai", "vercel-ai-gateway"],
+  realtime: ["openai"],
   transcription: ["openai", "workers-ai", "vercel-ai-gateway"],
 };
 
@@ -202,6 +204,18 @@ export function mediaModelType(ref: ModelRef): AdvancedSlot | undefined {
 
 /** Use the same check in the picker, on save and before a paid request. */
 export function supportsAdvancedModel(slot: AdvancedSlot, ref: ModelRef): boolean {
+  if (slot === "realtime")
+    return (
+      ref.vendor === "openai" &&
+      [
+        "gpt-realtime",
+        "gpt-realtime-mini",
+        "gpt-realtime-1.5",
+        "gpt-realtime-2",
+        "gpt-realtime-2.1",
+        "gpt-realtime-2.1-mini",
+      ].includes(ref.model)
+    );
   if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor)) return false;
   if (ref.vendor === "workers-ai" || ref.vendor === "vercel-ai-gateway") return mediaModelType(ref) === slot;
   return true;
@@ -219,7 +233,7 @@ export const VoiceId = z.string().regex(/^[\w-]{1,100}$/);
 export const PictureOption = z.string().regex(/^[\w.:-]{1,40}$/);
 
 /**
- * An Advanced Model has no Effort. `voice` is for the Speech Model. Absent: the first voice of the Model. `quality` and
+ * An Advanced Model has no Effort. `voice` is for the Speech or Realtime Model. Absent: the first voice of the Model. `quality` and
  * `shape` are for the Image Model. Absent: the vendor selects.
  */
 export const AdvancedAssignment = z.object({

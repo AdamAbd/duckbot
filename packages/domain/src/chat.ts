@@ -4,7 +4,35 @@ import { IncomingEmail } from "./email";
 import { Id, Timestamp } from "./ids";
 import { Quote } from "./quote";
 import { Reaction } from "./reaction";
-import { MessageDelivery } from "./work";
+import { MAX_USER_MESSAGE_CHARS, MessageDelivery } from "./work";
+
+/** Allow a full call in one request so the server can remove Secrets before it splits the text. */
+export const MAX_CALL_CHARS = 1_000_000;
+
+/** Keep speaker lines together. Repeat the speaker name when one line spans messages. */
+export function liveCallMessages(text: string): string[] {
+  const header = "Live Call\n\n";
+  const capacity = MAX_USER_MESSAGE_CHARS - header.length;
+  const messages: string[] = [];
+  let body = "";
+  for (let line of text.split("\n\n")) {
+    if (body && body.length + 2 + line.length > capacity) {
+      messages.push(header + body);
+      body = "";
+    }
+    const speaker = line.match(/^[^\n]{1,128}?: /)?.[0] ?? "";
+    while (line.length > capacity) {
+      const space = line.lastIndexOf(" ", capacity);
+      let cut = space > capacity / 2 ? space : capacity;
+      if (/[\uD800-\uDBFF]/.test(line.charAt(cut - 1))) cut--;
+      messages.push(header + line.slice(0, cut));
+      line = speaker + line.slice(cut).trimStart();
+    }
+    body = body ? body + "\n\n" + line : line;
+  }
+  if (body) messages.push(header + body);
+  return messages;
+}
 
 /** Exact text for the Durable Object WebSocket auto-response. */
 export const CHAT_PING = "duckbot.ping";

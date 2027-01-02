@@ -2,6 +2,7 @@ import { useModelCatalog } from "@duckbot/data";
 import { type AdvancedSlot, type ModelCatalog, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import {
+  AudioLines,
   ChevronDown,
   ChevronUp,
   Image,
@@ -53,6 +54,15 @@ const ROWS: Record<
       { title: "Used for", text: "Read aloud in the menu of an answer." },
       { title: "Your text", text: "The answer goes to the provider of this model. Duck Bot does not store the audio." },
       { title: "Not set", text: "Read aloud is hidden." },
+    ],
+  },
+  realtime: {
+    title: "Realtime model",
+    description: "Talks with you live.",
+    icon: AudioLines,
+    about: [
+      { title: "Live voice", text: "Pick a model to see its voices." },
+      { title: "Not set", text: "Live voice stays off." },
     ],
   },
   transcription: {
@@ -168,7 +178,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
                     >
                       {model ? modelLabel(model.model) : "None"}
                     </Text>
-                    {id === "speech" && saved ? <VoiceName choice={saved} /> : null}
+                    {(id === "speech" || id === "realtime") && saved ? <VoiceName choice={saved} /> : null}
                     {id === "image" && saved ? <PictureOptionsName choice={saved} /> : null}
                   </Box>
                 </Box>

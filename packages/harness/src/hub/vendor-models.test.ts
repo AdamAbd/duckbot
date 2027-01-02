@@ -87,7 +87,7 @@ it("keeps each type that the User can see, without duplicates", async () => {
       }),
   );
   // OpenAI gives no type: `modelType()` reads the Model catalog and the ID.
-  expect(ids).toEqual([{ id: "gpt-test" }, { id: "whisper-1" }, { id: "gpt-image-1" }]);
+  expect(ids).toEqual([{ id: "gpt-test" }, { id: "whisper-1" }, { id: "gpt-realtime" }, { id: "gpt-image-1" }]);
 });
 it("asks OpenRouter for each type, and reads the main output", async () => {
   const model = (id: string, ...output_modalities: string[]) => ({ id, architecture: { output_modalities } });
