@@ -8,7 +8,7 @@ export interface LiveCallProps {
   name: string;
   character: DuckCharacter;
   voice: string;
-  renderApproval?: (id: string) => import("react").ReactNode;
+  renderApproval?: (id: string) => { card: import("react").ReactNode; inView: boolean } | null;
   onConnected?: () => void;
   onClose: (reason?: LiveCallCloseReason) => void;
 }

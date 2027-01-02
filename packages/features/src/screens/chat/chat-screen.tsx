@@ -849,7 +849,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               voice={voice}
               renderApproval={(id) => {
                 const card = pendingApprovals.find(({ approval }) => approval.id === id);
-                return card ? renderSegment({ kind: "approval", approval: card.approval }, id) : null;
+                return card
+                  ? {
+                      card: renderSegment({ kind: "approval", approval: card.approval }, id),
+                      inView: view.visibleIds.includes(card.itemId),
+                    }
+                  : null;
               }}
               onConnected={() => setCall("active")}
               onClose={(reason) => setCall(reason ?? null)}

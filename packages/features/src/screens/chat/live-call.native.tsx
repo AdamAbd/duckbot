@@ -24,12 +24,12 @@ export function LiveCall(props: LiveCallProps) {
         }}
         secondaryAction={{ label: "Not now", onAction: call.end }}
       >
-        <Box className="rounded-surface border px-3.5">
+        <Box className="rounded-surface border border-border px-3.5">
           <Box className="flex-row items-center gap-3 py-3.5">
             <Icon as={MessageSquare} />
             <Text>The words are saved in this chat</Text>
           </Box>
-          <Box className="flex-row items-center gap-3 border-y py-3.5">
+          <Box className="flex-row items-center gap-3 border-y border-border py-3.5">
             <Icon as={Mic} />
             <Text>The sound is not saved</Text>
           </Box>
@@ -41,12 +41,14 @@ export function LiveCall(props: LiveCallProps) {
         <Text className="text-muted-foreground">Leaving the app or taking a phone call ends this call.</Text>
       </ActionDialog>
     );
+  const approval = call.approvalId ? props.renderApproval?.(call.approvalId) : null;
   return (
     <CallPanel
       {...call}
       name={props.name}
       character={props.character}
-      approval={call.approvalId ? props.renderApproval?.(call.approvalId) : null}
+      approval={approval?.card}
+      approvalInView={approval?.inView}
     />
   );
 }
@@ -54,10 +56,10 @@ export function LiveCall(props: LiveCallProps) {
 export function LiveCallCard(props: LiveCallCardProps) {
   const { open, busy, words, read, summary } = useLiveCallCard(props);
   return (
-    <Box className="w-full rounded-surface border bg-card p-1 shadow-sm">
+    <Box className="w-full rounded-surface border border-border bg-card p-1 shadow-sm">
       <Box className="gap-1 px-3 py-2.5">
         <Text className="font-medium">Call ended</Text>
-        <Text className="text-muted-foreground">{summary}</Text>
+        <Text className="truncate text-muted-foreground">{summary}</Text>
       </Box>
       <Box className="items-start p-2">
         <Button size="sm" aria-expanded={open} disabled={busy} onClick={() => void read()}>

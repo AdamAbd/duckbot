@@ -17,6 +17,7 @@ export function CallPanel({
   again,
   waiting,
   approval,
+  approvalInView,
   muted,
   toggleMute,
   captions,
@@ -33,13 +34,13 @@ export function CallPanel({
   if (small)
     return (
       <View className="w-full gap-2">
-        {waiting ? (
+        {waiting && !approvalInView ? (
           <ScrollView className="max-h-72" nestedScrollEnabled>
             {card}
           </ScrollView>
         ) : null}
         {captions ? <Text numberOfLines={2}>{caption}</Text> : null}
-        <View className="min-h-12 flex-row items-center rounded-full border bg-card px-1.5 shadow-sm">
+        <View className="min-h-12 flex-row items-center rounded-full border border-border bg-card px-1.5 shadow-sm">
           <Pressable
             role="button"
             accessibilityLabel={"Expand call, " + state}
@@ -87,7 +88,7 @@ export function CallPanel({
         </View>
         <ScrollView className="flex-1" contentContainerClassName="px-4 pb-6">
           <View className={waiting ? "items-center pt-5" : "items-center pt-24"}>
-            <DuckAvatar character={character} size={waiting ? 64 : 128} />
+            <DuckAvatar character={character} size={waiting ? 80 : 160} className={waiting ? "-my-2" : "-my-4"} />
             <Text accessibilityLiveRegion="polite" className="mt-3.5 text-center text-2xl font-semibold">
               {state}
             </Text>
@@ -121,7 +122,7 @@ export function CallPanel({
             </Text>
           ) : null}
         </ScrollView>
-        <View className="flex-row justify-center gap-6 pb-9">
+        <View className="flex-row justify-center gap-6 pb-11">
           {(
             [
               [mute, muted ? MicOff : Mic, toggleMute, muted],
@@ -139,7 +140,7 @@ export function CallPanel({
                 aria-pressed={label === "Captions" ? captions : undefined}
                 onPress={press}
               >
-                <Icon as={icon} size={20} />
+                <Icon as={icon} className="size-5" />
               </Button>
               <Text>{label}</Text>
             </View>

@@ -551,3 +551,30 @@ it("keeps the exact Approval on Android Back and requires a separate tap in the 
   fireEvent.click(screen.getByLabelText("End call"));
   expect(end).toHaveBeenCalledOnce();
 });
+
+it("does not duplicate the Approval that is visible in the conversation", () => {
+  render(
+    <CallPanel
+      character="chief-of-staff"
+      name="Chief"
+      seconds={0}
+      level={0}
+      state="Needs your Approval"
+      thinking={false}
+      waiting
+      again={false}
+      muted={false}
+      toggleMute={vi.fn()}
+      captions={false}
+      caption=""
+      toggleCaptions={vi.fn()}
+      end={vi.fn()}
+      approvalInView
+      approval={<button>Approve send</button>}
+    />,
+  );
+  expect(screen.getByText("Approve send")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Make call small"));
+  expect(screen.queryByText("Approve send")).toBeNull();
+  expect(screen.getByText("Needs your Approval · 0:00")).toBeTruthy();
+});

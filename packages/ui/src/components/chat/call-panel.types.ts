@@ -10,6 +10,7 @@ export interface CallPanelProps {
   again: boolean;
   waiting: boolean;
   approval?: ReactNode;
+  approvalInView?: boolean | undefined;
   muted: boolean;
   toggleMute: () => void;
   captions: boolean;
